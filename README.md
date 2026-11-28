@@ -83,7 +83,11 @@ Three rules keep the laziness honest:
 | **System monitor** | `btop` with the **TTY** color theme (uses your terminal's Tokyo Night colors) and the theme background **off**, written for your user **and root**. `SUPER + SHIFT + T` opens it |
 | **Screenshots** | `grim` + `slurp`. `SUPER + SHIFT + S` **freezes the screen** (the mouse pointer is never in the picture: it is hidden while the screen is captured; cutting works with `imagemagick` or, without it, with Python) (hyprpicker draws an exact copy) while you select, and the selection overlay has no fade, so the picture is never tinted blue |
 | **Animated wallpapers** | Drop `.mp4 .webm .mkv .mov .gif` files into `~/.config/hypr/wallpapers/animated`; `SUPER + W` cycles stills and animated ones. `mpvpaper` plays them silently and pauses when a fullscreen window covers it. Your last wallpaper is restored at login |
-| **Location** | Settings → Location: GeoClue app permissions (`/etc/geoclue/geoclue.conf`). Pick an app to switch ALLOWED / DENIED, or add one by its desktop id. A GeoClue agent runs at login for apps not on the list |
+| **Location** | Settings → Privacy → Location: one switch for the **whole location service** (off = no app can find out where you are; it masks the GeoClue service and asks for your password), and below it the GeoClue app permissions (`/etc/geoclue/geoclue.conf`). Pick an app to switch ALLOWED / DENIED, or add one by its desktop id. A GeoClue agent runs at login for apps not on the list |
+| **Plug sounds** | A short sound when the **charger** is plugged in / pulled out and when a **USB device** is plugged in / unplugged (things built into the computer, like Bluetooth or the camera, stay quiet). Settings → Sound → **Plug sounds**: switch each kind on or off, pick a style (Classic, Device, Soft or **Custom** = your own `plug.ogg` and `unplug.ogg` in `~/.local/state/krmv-setup/sounds/`), volume, and a **Hear it** button. The charger row only exists on a laptop |
+| **Net-merge** | [net-merge](https://github.com/rohit267/net-merge) uses Wi-Fi and a phone (USB tethering) or an Ethernet cable **at the same time**. `install.sh` installs it; Settings → Network → **Net-merge** starts and stops it (its tray menu also has "Start at sign-in"). It needs two connections that both have internet |
+| **Downloads** | `install.sh` installs `ffmpeg`, `yt-dlp` and [Mister Download Manager](https://misterdownloadmanager.com) (AUR: `mister-download-manager-bin`) |
+| **Laptop or desktop** | The battery indicator in the bar, the low-battery warnings and the charger sound appear **only when the computer has a battery**. A desktop PC never sees them. Nothing to configure: it is detected at install time and again while the bar runs |
 | **Audio** | Settings → Audio: **"Laptop speakers too quiet?"** raises every hidden ALSA level (Master, Speaker, PCM...) to 100% and saves it; select an output; copy diagnostics |
 | **Calendar reminders** | Click the clock → **Reminders** tab: pick a day, type `HH:MM` and a text, Enter. At that minute a notification pops up. Days with reminders get a dot in the hover calendar. Stored in `~/.local/state/krmv-setup/reminders.json` |
 | **rofi launcher** | `ALT + SPACE`: **`Tab` switches between the app list and the list of command-line / terminal programs**; type letters and apps that **start** with them come first, looser guesses below (`len` → Lens... first, Blender after). For command-line / terminal tools type **`run <command>`** (`run btop`, `run tork`, `run nvim`): it opens in your terminal and waits for Enter when the command ends. A bare command name also works. Mistyped name → a clear red error box. Scrolling is right for touchpad **and** mouse (a small `rofi` wrapper handles it) |
@@ -107,12 +111,14 @@ Three rules keep the laziness honest:
 | Stretch only ONE game / give one game its own size | Put the launch option on that game only. Own size: `KRMV_STRETCH=1280x960 krmv-stretch %command%`; never stretch it: `KRMV_STRETCH=off krmv-stretch %command%` |
 | Mouse or touchpad speed, acceleration, scrolling, tap to click | `SUPER + I` → Input (everything is saved and comes back at login; "Mouse for games" = flat profile) |
 | Use a resolution that is not in the list | `SUPER + I` → Display → Resolution and refresh rate → Custom resolution... |
-| Low battery warnings | Automatic: a notification at 20%, 10% and 5% while discharging (each once; the charger re-arms them). Switch off in `SUPER + I` → System → Battery |
+| Low battery warnings | Laptops only (a desktop PC has no battery, so nothing shows). A notification at 20%, 10% and 5% while discharging (each once; the charger re-arms them). Switch off in `SUPER + I` → System → Battery |
 | Change how animated the desktop is | `SUPER + I` → System → Animations. **Preset:** Off, **Sharp** (default: short and crisp), **Classic** (Hyprland's own animations, the look from before), Calm, Smooth, Playful. **Window style:** Auto, Pop, Slide, Gnome, Fade. **Workspace style:** Auto, Slide, Vertical, Fade, Slide + fade. It applies at once. Resizing and dragging are animated too. Edit the curves in `conf/animations.lua` |
 | Resize a tiled or floating window | `SUPER + CTRL + arrows` (hold to keep resizing); or `SUPER` + right mouse drag |
 | Open my phone's files in yazi | Plug it in, unlock it, choose **File transfer**: it is mounted in `~/Phone` by itself (`yazi ~/Phone`). Only phones / MTP devices, never USB sticks. `SUPER + I` → System → Phone has the switch, **Mount now**, **Unmount** and a **copy diagnostics** button; from a terminal: `sh ~/.config/hypr/scripts/phone-mount.sh umount` (or `mount`, `diagnose`). Log: `~/.local/state/krmv-setup/phone-mount.log` |
 | Change what the desktop clock shows | `SUPER + I` → Widgets → Clock widget: day, date, 24-hour or AM/PM, dashes, size |
-| Change or turn off DNS | `SUPER + I` → DNS |
+| Change or turn off DNS | `SUPER + I` → Network → Private DNS. It shows a moving bar and a seconds counter while it works (up to half a minute: it checks the server and restarts the network) and then says what happened |
+| Change or turn off the plug sounds | `SUPER + I` → Sound → Plug sounds |
+| Use Wi-Fi and a phone together | Plug the phone in, switch on USB tethering, then `SUPER + I` → Network → Net-merge |
 | Download torrents in the terminal | `ALT + SPACE`, `run tork` |
 | See every shortcut | `SUPER + /` |
 | Change a shortcut or a default app | `SUPER + I` |
@@ -126,7 +132,8 @@ Three rules keep the laziness honest:
 | Night mode | `SUPER + I` → Display → Night mode |
 | Show net speed / media widget | `SUPER + I` → Desktop widgets |
 | Move the clock, net speed or media widget | `SUPER + SHIFT + W`, drag each one, `Enter` saves, `R` resets all |
-| Allow or block an app's location | `SUPER + I` → Location |
+| Switch location off for every app | `SUPER + I` → Privacy → Location → **Location services** |
+| Allow or block one app's location | `SUPER + I` → Privacy → Location |
 | Quiet laptop speakers | `SUPER + I` → Audio → "Laptop speakers too quiet?" |
 | Add a reminder | Click the clock → Reminders |
 | Free disk space | `sweep` (or `sweep --all`) |
@@ -231,7 +238,8 @@ hypr/                   -> ~/.config/hypr
     gtk/ qt6ct/ portal/   dark mode settings
     theme.lua             gaps and borders
   scripts/                wallpaper, brightness, screenshot, clipboard, emoji, keys, focus-app, dark-mode,
-                          color, layout, audio, network, launcher, run-in-terminal, sudogui, settings, sweep
+                          color, layout, audio, network, launcher, run-in-terminal, sudogui, settings, sweep,
+                          phone-mount, plug-sound, battery
   shell/                  aliases for bash / zsh / fish
   data/                   emoji list and the shortcut list
   wallpapers/desktop      still desktop wallpapers
@@ -364,6 +372,8 @@ the lock screen is waiting when you open the lid. With an external monitor conne
 
 ## Troubleshooting
 
+- **The phone does not mount:** unlock it and choose **File transfer (MTP)** (charge-only mode shows nothing). The watcher waits about 40 seconds for that. If it still fails, press `SUPER + I` → System → Phone → **copy diagnostics** (or run `sh ~/.config/hypr/scripts/phone-mount.sh diagnose`) and send the result. A phone that was pulled out without unmounting leaves a dead mount: the script now detects it and cleans it up before mounting again.
+- **No plug sound:** the sounds come from `sound-theme-freedesktop` and are played with `paplay`. Check `SUPER + I` → Sound → Plug sounds → **Hear it**, and that the sounds are not switched off there.
 - **GUI apps that need root (Ventoy GUI, PINCE, GParted) do not open:** root is not allowed to draw on your desktop by default.
   `install.sh` installs XWayland, `xhost` and the Qt X11 helper libraries, and allows root at login.
   Start such apps with `sudogui` (`sudogui ventoygui`, `sudogui PINCE`): it tries Wayland first, then X11,

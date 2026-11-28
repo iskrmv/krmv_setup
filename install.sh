@@ -26,7 +26,8 @@ command -v pacman >/dev/null 2>&1 || die "This installer is for Arch Linux (pacm
 sudo -v || die "sudo is required."
 
 PAC=(sudo pacman -S --needed)
-[ -n "${YES:-}" ] && PAC+=(--noconfirm)
+YAY=(yay -S --needed)
+if [ -n "${YES:-}" ]; then PAC+=(--noconfirm); YAY+=(--noconfirm); fi
 
 # ------------------------------------------------------------------ 1. yay + packages
 if [ -z "${SKIP_PACKAGES:-}" ]; then
@@ -48,7 +49,7 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
     hyprland hypridle hyprlock hyprpolkitagent xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
     sddm qt6-svg qt6-declarative kitty rofi swaybg brightnessctl
     # audio, network, bluetooth
-    pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager bluez bluez-utils blueman upower
+    pipewire pipewire-pulse pipewire-alsa libpulse wireplumber networkmanager bluez bluez-utils blueman upower
     # fonts
     ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji
     # clipboard, screenshots, file manager, helpers (hyprpicker: Wayland color picker; btop: system monitor)
@@ -69,6 +70,8 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
     zsh zsh-autosuggestions zsh-syntax-highlighting zsh-theme-powerlevel10k
     # dns tool (openssl verifies the DoT certificate; curl checks the result)
     openssl curl
+    # downloads and video: ffmpeg (converts and merges video/audio) and yt-dlp (downloads from YouTube and 1000+ sites)
+    ffmpeg yt-dlp
   )
   # Install what the official repos have in one transaction; the rest (if any) comes from the AUR
   repo=(); aur=()
@@ -87,8 +90,12 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
   done
   if [ "${#aur[@]}" -gt 0 ]; then
     say "Installing from the AUR: ${aur[*]}"
-    yay -S --needed "${aur[@]}" || warn "Some AUR packages failed - install them manually"
+    "${YAY[@]}" "${aur[@]}" || warn "Some AUR packages failed - install them manually"
   fi
+  # Mister Download Manager (multi-connection downloads, browser integration, video and torrents). Its own call on purpose:
+  # if yay cannot find a package name, it stops the whole transaction.
+  say "Installing Mister Download Manager from the AUR"
+  "${YAY[@]}" mister-download-manager-bin || warn "Could not install mister-download-manager-bin - later run: yay -S mister-download-manager-bin"
 fi
 
 # ------------------------------------------------------------------ 1b. Arithmetic calculator
@@ -116,6 +123,26 @@ install_arithmetic() {
   rm -rf "$tmp"
 }
 if [ -z "${SKIP_PACKAGES:-}" ]; then install_arithmetic; fi
+
+# ------------------------------------------------------------------ 1b2. net-merge
+# https://github.com/rohit267/net-merge - uses Wi-Fi + a phone (USB tethering) or Ethernet at the same time.
+# Installed from the project's release tarball (no extra pacman repository, no partial upgrade); setcap lets it run without root.
+# Start / stop it in Settings > Network. Its tray menu has "Start at sign-in". Re-run this installer to update it.
+install_net_merge() {
+  if command -v net-merge >/dev/null 2>&1; then echo "net-merge is already installed - skipping"; return 0; fi
+  say "Installing net-merge (Wi-Fi + phone / Ethernet at the same time)"
+  local tmp arch
+  tmp="$(mktemp -d)"; arch="$(uname -m)"
+  if curl -fsSL "https://github.com/rohit267/net-merge/releases/latest/download/net-merge-linux-${arch}.tar.gz" | tar -xz -C "$tmp" net-merge \
+     && sudo install -m 755 "$tmp/net-merge" /usr/local/bin/net-merge \
+     && sudo setcap cap_net_admin,cap_net_raw+ep /usr/local/bin/net-merge; then
+    echo "net-merge is installed. Switch it on in Settings > Network."
+  else
+    warn "Could not install net-merge - see https://github.com/rohit267/net-merge#install"
+  fi
+  rm -rf "$tmp"
+}
+if [ -z "${SKIP_PACKAGES:-}" ]; then install_net_merge; fi
 
 # ------------------------------------------------------------------ 1c. Keyboard layouts (English + Russian)
 # Hyprland itself gets its layouts from conf/input.lua. This sets the same for the SDDM login screen and XWayland apps.
@@ -357,6 +384,14 @@ fi
 # ------------------------------------------------------------------ 5. services
 say "Enabling NetworkManager, Bluetooth and UPower (battery info)"
 sudo systemctl enable --now NetworkManager bluetooth upower || warn "Could not enable a service"
+
+# Laptop or desktop PC? The battery indicator, the low-battery warnings and the charger sound appear by themselves only when
+# there is a battery (the bar checks again every few minutes, so nothing needs to be configured).
+if sh "$CFG/hypr/scripts/battery.sh" present; then
+  say "Laptop detected: the battery indicator and the low-battery warnings are on"
+else
+  say "No battery found (desktop PC): battery items stay hidden"
+fi
 
 # Bluetooth must NOT power on at boot
 if [ -f /etc/bluetooth/main.conf ]; then

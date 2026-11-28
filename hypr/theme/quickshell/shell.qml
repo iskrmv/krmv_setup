@@ -62,7 +62,9 @@ ShellRoot {
     readonly property real upPct: upOk ? Math.max(0, Math.min(100, upDev.energy / upDev.energyCapacity * 100)) : 0
     // UPower states: 1 charging, 2 discharging, 3 empty, 4 fully charged, 5 pending charge, 6 pending discharge
     readonly property int upState: upOk ? Number(upDev.state) : 0
-    readonly property bool hasBatt: upOk || hasBat
+    // A battery exists only in a laptop. The kernel list (scripts/battery.sh) decides: a desktop PC never shows battery items,
+    // even when UPower reports something (a UPS, a wireless mouse). UPower is only used for the live numbers.
+    readonly property bool hasBatt: hasBat
     readonly property real battPct: upOk ? upPct : batPct
     readonly property bool battCharging: upOk ? (upState === 1 || upState === 4 || upState === 5) : batCharging
 
@@ -691,6 +693,7 @@ ShellRoot {
     SettingsApp {
         visible: root.settingsOpen
         theme: root.theme
+        hasBattery: root.hasBatt
         widgets: root.widgetList
         widgetOpts: root.widgetOpts
         onOptionChanged: (key, value) => root.setWidgetOption(key, value)
@@ -842,7 +845,7 @@ ShellRoot {
     }
     Process {
         id: batProc
-        command: ["sh", "-c", "for b in /sys/class/power_supply/BAT*; do [ -d \"$b\" ] && cat $b/capacity $b/status && break; done"]
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/battery.sh", "read"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const l = text.trim().split("\n")
@@ -857,6 +860,10 @@ ShellRoot {
     Timer {   // safety net for things without events: every 20 s
         interval: 20000; running: true; repeat: true; triggeredOnStart: true
         onTriggered: { wifiProc.running = true; btProc.running = true; brightProc.running = true }
+    }
+    Timer {   // is there a battery at all? (laptop yes, desktop PC no) - checked at start and every 5 minutes
+        interval: 300000; running: true; repeat: true; triggeredOnStart: true
+        onTriggered: batProc.running = true
     }
     Timer {   // only used when UPower is not available
         interval: 60000; running: !root.upOk; repeat: true; triggeredOnStart: true

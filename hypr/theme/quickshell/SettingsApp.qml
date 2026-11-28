@@ -19,7 +19,14 @@ PanelWindow {
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
     property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true }, stretch: { enabled: false, width: 1440, height: 1080 },
-                        layouts: "", input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+                        layouts: "", dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+    property bool hasBattery: true                 // set by shell.qml: a laptop has a battery, a desktop PC does not
+    property string lastState: ""                  // the last state text: the page is only redrawn when something really changed
+    property string dnsBusy: ""                    // the host being switched to ("stop" = turning it off), "" = nothing going on
+    property int dnsSecs: 0
+    property string dnsMsg: ""
+    property bool dnsOk: true
+    property bool dnsWarn: false
     property var pending: null                     // a display change waiting for "Keep / Revert": { name, oldRec, newRec }
     property int pendingLeft: 0
     property string confirmForget: ""
@@ -44,11 +51,11 @@ PanelWindow {
 
     readonly property var pages: [
         { name: "Display",  icon: "\uf108", desc: "Resolution, size of everything, rotation and stretched games." },
-        { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi networks you know and private DNS." },
-        { name: "Sound",    icon: "\uf028", desc: "Where the sound goes, and how loud your laptop can be." },
+        { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi networks you know, private DNS and net-merge." },
+        { name: "Sound",    icon: "\uf028", desc: "Where the sound goes, plug sounds and how loud your laptop can be." },
         { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard layouts." },
         { name: "Widgets",  icon: "\uf009", desc: "What lives on your desktop and in the top bar." },
-        { name: "Privacy",  icon: "\uf124", desc: "Which apps may know where you are." },
+        { name: "Privacy",  icon: "\uf124", desc: "Camera and location: who may use them." },
         { name: "Apps",     icon: "\uf00a", desc: "Which app opens what." },
         { name: "Shortcuts", icon: "\uf11c", desc: "Every keyboard shortcut. Click Change, then press the new keys." },
         { name: "System",   icon: "\uf013", desc: "Night mode, the password dialog and tidying up." }
@@ -64,6 +71,7 @@ PanelWindow {
     onVisibleChanged: if (visible) { refresh(); fade.restart(); pageEntered() }
     onPageChanged: { fade.restart(); flick.contentY = 0; pageEntered() }
     function pageEntered() {
+        if (page !== 1 && dnsBusy === "") dnsMsg = ""
         if (page === 1 && wifiList.length === 0) scanWifi()
         if (page === 5) loadCamera()
         if (page === 6 && appRoles.length === 0) loadApps()
@@ -82,7 +90,10 @@ PanelWindow {
         id: stateProc
         command: ["sh", app.api, "state"]
         stdout: StdioCollector {
-            onStreamFinished: { try { app.st = JSON.parse(text) } catch (e) { console.warn("Settings state: " + e) } }
+            onStreamFinished: {
+                if (text === app.lastState) return
+                try { app.st = JSON.parse(text); app.lastState = text } catch (e) { console.warn("Settings state: " + e) }
+            }
         }
     }
     // calls that answer with text (JSON): callApi(["apps", "list"], text => ...)
@@ -106,6 +117,28 @@ PanelWindow {
         }
     }
     Timer { id: advance; interval: 40; onTriggered: { if (callProc.running) advance.restart(); else app.nextCall() } }
+    // Private DNS can take up to ~30 s (it checks the server and restarts the network): it runs on its own, with a progress bar
+    function setDns(target) {
+        if (dnsBusy !== "") return
+        dnsBusy = target; dnsMsg = ""; dnsSecs = 0
+        dnsProc.command = ["sh", app.api, "dns", target]
+        dnsProc.running = true
+    }
+    Process {
+        id: dnsProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const r = app.parse(text, { ok: false, msg: "The DNS tool gave no answer." })
+                app.dnsOk = r.ok === true
+                app.dnsWarn = r.ok === true && !!r.warn
+                app.dnsMsg = (r.ok === true && r.warn) ? r.warn : (r.msg || "")
+                app.dnsBusy = ""
+                app.lastState = ""
+                app.refresh()
+            }
+        }
+    }
+    Timer { interval: 1000; running: app.dnsBusy !== ""; repeat: true; onTriggered: app.dnsSecs += 1 }
     function parse(text, fallback) { try { return JSON.parse(text) } catch (e) { return fallback } }
 
     function loadCamera() { callApi(["camera", "state"], t => { app.camera = parse(t, app.camera) }) }
@@ -604,26 +637,55 @@ PanelWindow {
                         Flow {
                             Layout.fillWidth: true; spacing: 8
                             Repeater {
-                                model: [ { n: "AdGuard (blocks ads)", h: "dns.adguard-dns.com", k: "adguard-dns.com" },
-                                         { n: "AdGuard (no filter)", h: "unfiltered.adguard-dns.com", k: "unfiltered.adguard" },
-                                         { n: "AdGuard Family", h: "family.adguard-dns.com", k: "family.adguard" },
-                                         { n: "Cloudflare", h: "cloudflare-dns.com", k: "cloudflare" },
-                                         { n: "Google", h: "dns.google", k: "dns.google" },
-                                         { n: "Quad9", h: "dns.quad9.net", k: "quad9" } ]
+                                model: [ { n: "AdGuard (blocks ads)", h: "dns.adguard-dns.com" },
+                                         { n: "AdGuard (no filter)", h: "unfiltered.adguard-dns.com" },
+                                         { n: "AdGuard Family", h: "family.adguard-dns.com" },
+                                         { n: "Cloudflare", h: "cloudflare-dns.com" },
+                                         { n: "Google", h: "dns.google" },
+                                         { n: "Quad9", h: "dns.quad9.net" } ]
                                 delegate: UiButton {
+                                    id: dbtn
                                     required property var modelData
-                                    theme: app.theme; text: modelData.n
-                                    kind: app.st.dns.toLowerCase().indexOf(modelData.k) >= 0 ? "primary" : "secondary"
-                                    onClicked: app.act(["dns", modelData.h])
+                                    readonly property bool mine: app.dnsBusy === modelData.h
+                                    theme: app.theme
+                                    text: mine ? "Switching... " + app.dnsSecs + " s" : modelData.n
+                                    kind: (app.dnsBusy !== "" ? mine : app.st.dnsHost === modelData.h) ? "primary" : "secondary"
+                                    active: app.dnsBusy === ""
+                                    onClicked: app.setDns(modelData.h)
                                 }
                             }
-                            UiButton { theme: app.theme; text: "Turn off"; kind: "danger"; onClicked: app.act(["dns", "stop"]) }
+                            UiButton {
+                                theme: app.theme; kind: "danger"
+                                text: app.dnsBusy === "stop" ? "Turning off... " + app.dnsSecs + " s" : "Turn off"
+                                active: app.dnsBusy === "" && app.st.dnsOn
+                                onClicked: app.setDns("stop")
+                            }
                         }
+                        UiBusyBar { Layout.fillWidth: true; theme: app.theme; running: app.dnsBusy !== "" }
                         Text {
-                            Layout.fillWidth: true
-                            text: "Changing it asks for your password."; color: app.theme.dim
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: app.dnsBusy !== "" ? "Checking the server and restarting the network. This can take up to half a minute, and the internet drops for a moment."
+                                  : app.dnsMsg !== "" ? app.dnsMsg
+                                  : app.st.dnsOn ? "Using " + (app.st.dnsHost !== "" ? app.st.dnsHost : "a custom server") + ". Changing it asks for your password."
+                                  : "Off: your network's own DNS is used. Changing it asks for your password."
+                            color: (app.dnsBusy === "" && app.dnsMsg !== "") ? (app.dnsOk ? (app.dnsWarn ? "#e0af68" : app.theme.icon) : app.theme.red) : app.theme.dim
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
+                    }
+
+                    UiCard {
+                        visible: app.st.netMerge.installed
+                        theme: app.theme
+                        icon: "\uf0ec"; title: "Net-merge"
+                        subtitle: "Uses Wi-Fi and a phone (USB tethering) or an Ethernet cable at the same time, so downloads get the speed of all of them. It needs two connections that both have internet."
+                        UiRow {
+                            theme: app.theme; title: "Merge my connections"
+                            subtitle: app.st.netMerge.running ? "Running. Its icon is in the tray: right-click it for speeds and options." : "Not running."
+                            Toggle { theme: app.theme; on: app.st.netMerge.running
+                                     onToggled: app.act(["netmerge", app.st.netMerge.running ? "stop" : "start"]) }
+                        }
+                        UiButton { theme: app.theme; text: "Show which connections it uses"; active: app.st.netMerge.running
+                                   onClicked: app.act(["open", "netmerge"]) }
                     }
                 }
 
@@ -660,6 +722,57 @@ PanelWindow {
                             spacing: 8
                             UiButton { theme: app.theme; kind: "primary"; icon: "\uf028"; text: "Raise all levels to 100%"; onClicked: app.act(["audio", "boost"]) }
                             UiButton { theme: app.theme; text: "Copy audio diagnostics"; onClicked: app.act(["audio", "diagnostics"]) }
+                        }
+                    }
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf1e6"; title: "Plug sounds"
+                        subtitle: "A short sound when the charger or a USB device is plugged in or unplugged."
+                        UiRow {
+                            theme: app.theme; title: "Plug sounds"
+                            subtitle: (app.st.plug.themeOk || app.st.plug.style === "custom") ? "Switch all of them on or off." : "The sound theme is missing: run the setup installer again."
+                            Toggle { theme: app.theme; on: app.st.plug.enabled
+                                     onToggled: app.act(["plug", "set", "enabled", app.st.plug.enabled ? "0" : "1"]) }
+                        }
+                        UiRow {
+                            visible: app.hasBattery
+                            theme: app.theme; title: "Charger"; subtitle: "When the charger is plugged in or pulled out."
+                            UiButton { theme: app.theme; text: "Hear it"; onClicked: app.act(["plug", "test", "power"]) }
+                            Toggle { theme: app.theme; on: app.st.plug.power
+                                     onToggled: app.act(["plug", "set", "power", app.st.plug.power ? "0" : "1"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "USB devices"; subtitle: "Phones, sticks, mice, keyboards. Things built into the computer stay quiet."
+                            UiButton { theme: app.theme; text: "Hear it"; onClicked: app.act(["plug", "test", "usb"]) }
+                            Toggle { theme: app.theme; on: app.st.plug.usb
+                                     onToggled: app.act(["plug", "set", "usb", app.st.plug.usb ? "0" : "1"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Sound"
+                            subtitle: app.st.plug.style === "classic" ? "The standard power and device sounds."
+                                      : app.st.plug.style === "device" ? "One device sound for everything."
+                                      : app.st.plug.style === "soft" ? "Two quiet pops."
+                                      : "Your own files: one for plugging in, one for unplugging."
+                            UiSegment {
+                                theme: app.theme; current: app.st.plug.style
+                                options: [ { label: "Classic", value: "classic" }, { label: "Device", value: "device" },
+                                           { label: "Soft", value: "soft" }, { label: "Custom", value: "custom" } ]
+                                onPicked: v => app.act(["plug", "set", "style", v])
+                            }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Volume"
+                            UiSegment {
+                                theme: app.theme; current: app.st.plug.volume
+                                options: [ { label: "Quiet", value: 35 }, { label: "Normal", value: 70 }, { label: "Loud", value: 100 } ]
+                                onPicked: v => app.act(["plug", "set", "volume", String(v)])
+                            }
+                        }
+                        UiRow {
+                            visible: app.st.plug.style === "custom"
+                            theme: app.theme; title: "Your sounds"
+                            subtitle: app.st.plug.customOk ? "Found plug and unplug files." : "Put a file named plug.ogg (or .wav, .mp3, .flac, .opus) and one named unplug.ogg in the folder."
+                            UiButton { theme: app.theme; text: "Open the folder"; onClicked: app.act(["open", "plug-sounds"]) }
                         }
                     }
                 }
@@ -837,8 +950,17 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf124"; title: "Location"
-                        subtitle: "Which apps may ask where you are. Changing it asks for your password."
+                        subtitle: "Switch the whole location service off, or choose which apps may ask where you are. Changing it asks for your password."
+                        UiRow {
+                            theme: app.theme; title: "Location services"
+                            subtitle: app.st.locState === "missing" ? "GeoClue is not installed. Run the setup installer again (package: geoclue)."
+                                      : app.st.locState === "off" ? "Off: no app can find out where you are."
+                                      : "On: only the apps allowed below may ask."
+                            Toggle { theme: app.theme; on: app.st.locState === "on"; opacity: app.st.locState === "missing" ? 0.4 : 1
+                                     onToggled: if (app.st.locState !== "missing") app.act(["location", app.st.locState === "on" ? "off" : "on"]) }
+                        }
                         Text {
+                            opacity: app.st.locState === "on" ? 1 : 0.4
                             visible: app.st.geo.length === 0
                             text: "GeoClue lists no apps yet. Add one below."; color: app.theme.dim
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 1
@@ -848,6 +970,7 @@ PanelWindow {
                             delegate: UiRow {
                                 id: grow
                                 required property var modelData
+                                opacity: app.st.locState === "on" ? 1 : 0.4
                                 theme: app.theme; title: modelData.app; subtitle: modelData.allowed ? "Allowed" : "Blocked"
                                 Toggle { theme: app.theme; on: grow.modelData.allowed
                                          onToggled: app.act(["geo", grow.modelData.app, grow.modelData.allowed ? "false" : "true"]) }
@@ -855,6 +978,7 @@ PanelWindow {
                         }
                         RowLayout {
                             spacing: 8
+                            opacity: app.st.locState === "on" ? 1 : 0.4
                             UiInput { id: geoApp; theme: app.theme; placeholder: "App id, e.g. firefox"; implicitWidth: 260
                                       onAccepted: geoAdd.clicked() }
                             UiButton { id: geoAdd; theme: app.theme; text: "Allow this app"
@@ -1106,6 +1230,7 @@ PanelWindow {
                         UiButton { theme: app.theme; kind: "ghost"; text: "It does not work: copy diagnostics"; onClicked: app.act(["phone", "diagnose"]) }
                     }
                     UiCard {
+                        visible: app.hasBattery
                         theme: app.theme
                         icon: "\uf240"; title: "Battery"
                         UiRow {

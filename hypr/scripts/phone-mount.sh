@@ -14,7 +14,7 @@ LOG="$STATE/phone-mount.log"
 mkdir -p "$STATE"
 log()  { printf '%s  %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 note() { notify-send -i phone "Phone" "$1" 2>/dev/null; echo "$1"; log "$1"; }
-mounted() { mountpoint -q "$MP" 2>/dev/null; }
+mounted() { grep -qs " $MP " /proc/mounts 2>/dev/null; }          # /proc/mounts also lists a dead mount left by a pulled-out phone
 healthy() { mounted && ls "$MP" >/dev/null 2>&1; }
 probe()   { jmtpfs -l 2>/dev/null | grep -Eq '^[0-9]+, [0-9]+, 0x'; }       # is there an MTP device right now?
 
@@ -32,7 +32,7 @@ free_phone() {
   sleep 1
 }
 
-do_mount() {         # do_mount [quiet]
+do_mount() {         # do_mount [quiet]    quiet = say nothing unless it worked (the watcher reports a failure once)
   command -v jmtpfs >/dev/null 2>&1 || { note "jmtpfs is not installed. Run the setup installer again."; return 1; }
   exec 8>"${XDG_RUNTIME_DIR:-/tmp}/krmv-phone-mount.lock"
   flock -n 8 || { log "another mount is running"; return 0; }
@@ -43,8 +43,9 @@ do_mount() {         # do_mount [quiet]
     return 1
   fi
   mkdir -p "$MP"
+  max=8; [ "$1" = quiet ] && max=3
   tries=0; told=0
-  while [ "$tries" -lt 8 ]; do
+  while [ "$tries" -lt "$max" ]; do
     out="$(jmtpfs "$MP" 2>&1)"; rc=$?
     log "jmtpfs rc=$rc: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
     if [ "$rc" = 0 ] && mounted; then
@@ -53,22 +54,33 @@ do_mount() {         # do_mount [quiet]
     fi
     case "$out" in
       *"open raw device"*|*busy*|*BUSY*|*"Unable to open"*) free_phone ;;          # gvfs probably holds it
-      *ermission*|*ACCESS*) note "No permission to use the phone. Install libmtp (udev rules), replug the phone."; return 1 ;;
+      *ermission*|*ACCESS*) [ "$1" = quiet ] || note "No permission to use the phone. Install libmtp (udev rules), replug the phone."; return 1 ;;
     esac
-    if [ "$told" = 0 ]; then note "Unlock the phone and allow file access (File transfer / MTP)."; told=1; fi
+    if [ "$told" = 0 ] && [ "$1" != quiet ]; then note "Unlock the phone and allow file access (File transfer / MTP)."; told=1; fi
     tries=$((tries + 1)); sleep 3
   done
-  note "Could not open the phone's files. Run  phone-mount.sh diagnose  and send the result."
+  [ "$1" = quiet ] || note "Could not open the phone's files. Run  phone-mount.sh diagnose  and send the result."
   return 1
 }
 
-# a USB device appeared: wait a moment for the phone to settle, and mount it if it really is an MTP device
+# a USB device appeared: for about 40 seconds look for an MTP device (the phone must be unlocked and set to File transfer)
 auto_try() {
   [ -e "$FLAG" ] && return 0
+  exec 7>"${XDG_RUNTIME_DIR:-/tmp}/krmv-phone-try.lock"
+  flock -n 7 || return 0                            # one waiting loop is enough, more events just join it
   sleep 2
-  n=0; while [ "$n" -lt 4 ]; do probe && break; n=$((n + 1)); sleep 2; done
-  probe || { log "usb device added, but it is not an MTP device (yet)"; return 0; }
-  do_mount quiet
+  seen=0; n=0
+  while [ "$n" -lt 20 ]; do
+    [ -e "$FLAG" ] && return 0
+    healthy && return 0
+    if probe; then
+      seen=1
+      do_mount quiet && return 0
+    fi
+    n=$((n + 1)); sleep 2
+  done
+  if [ "$seen" = 1 ]; then note "A phone is connected, but its files are locked. Unlock it and choose File transfer (MTP)."
+  else log "usb device added, but it never showed up as an MTP device"; fi
 }
 
 watch() {
@@ -82,11 +94,11 @@ watch() {
       ACTION=*)  action="${line#ACTION=}" ;;
       DEVTYPE=*) devtype="${line#DEVTYPE=}" ;;
       "")
-        if [ "$devtype" = usb_device ] && [ ! -e "$FLAG" ]; then
-          if [ "$action" = add ]; then
-            log "usb device added"
+        if [ ! -e "$FLAG" ]; then
+          if [ "$action" = add ] && { [ "$devtype" = usb_device ] || [ "$devtype" = usb_interface ]; }; then
+            log "usb $devtype added"
             auto_try &
-          elif [ "$action" = remove ] && mounted; then
+          elif [ "$action" = remove ] && [ "$devtype" = usb_device ] && mounted; then
             ( sleep 1; healthy || { do_umount; note "Phone disconnected."; } ) &
           fi
         fi
@@ -100,7 +112,7 @@ diagnose() {
   {
     echo "== jmtpfs ==";  command -v jmtpfs || echo "NOT INSTALLED"
     echo "== jmtpfs -l =="; jmtpfs -l 2>&1
-    echo "== mounted? =="; mountpoint "$MP" 2>&1; ls "$MP" 2>&1 | head
+    echo "== mounted? =="; grep " $MP " /proc/mounts 2>&1; ls -ld "$MP" 2>&1; ls "$MP" 2>&1 | head
     echo "== usb devices =="; lsusb 2>&1 | head -20
     echo "== fuse =="; ls -l /dev/fuse 2>&1; command -v fusermount fusermount3
     echo "== libmtp udev rules =="; for r in /usr/lib/udev/rules.d/*mtp*; do [ -e "$r" ] && echo "$r"; done

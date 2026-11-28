@@ -2,7 +2,7 @@
 # Backend of the Settings app (theme/quickshell/SettingsApp.qml). The app only draws; this script reads and changes things.
 #   settings-api.sh state                 print everything the app shows, as one JSON object
 #   settings-api.sh <action> [arguments]  do one thing (toggle-night, toggle-mouse, polkit, stretch, dns, display, geo,
-#                                         wifi, audio, open); the app asks for the state again afterwards
+#                                         location, phone, plug, netmerge, wifi, audio, open); the app asks for the state again afterwards
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
 CFG="${HYPR_CFG:-$HOME/.config/hypr}"
 S="$CFG/scripts"
@@ -52,15 +52,32 @@ state() {
   sinks="$(pactl --format=json list sinks 2>/dev/null | jq -c '[.[] | {name, desc: .description}]' 2>/dev/null)"
   [ -n "$sinks" ] || sinks='[]'
   defsink="$(pactl get-default-sink 2>/dev/null)"
-  dns="$(dns status 2>&1 | head -60)"
+  # DNS: read the drop-in file the `dns` command writes (instant); `dns status` is slow and was run on every refresh
+  dns_on=false; dns_host=""
+  if [ -r /etc/systemd/resolved.conf.d/90-dns-switch.conf ]; then
+    dns_on=true
+    dns_host="$(sed -n 's/^DNS=//p' /etc/systemd/resolved.conf.d/90-dns-switch.conf | head -n1 | tr ' ' '\n' | sed -n 's/^[^#]*#//p' | head -n1)"
+    [ "$dns_host" = dns.adguard.com ] && dns_host=dns.adguard-dns.com
+  fi
+  # location service (GeoClue): on | off (masked) | missing
+  loc=on
+  case "$(systemctl is-enabled geoclue.service 2>&1)" in
+    *masked*) loc=off ;;
+    *"No such file"*|*"not-found"*|*"does not exist"*) loc=missing ;;
+  esac
+  plug="$(sh "$S/plug-sound.sh" json 2>/dev/null)"; [ -n "$plug" ] || plug='{"enabled":true,"power":true,"usb":true,"style":"classic","volume":70,"themeOk":true,"customOk":false}'
+  nm_inst=false; command -v net-merge >/dev/null 2>&1 && nm_inst=true
+  nm_run=false; pgrep -x net-merge >/dev/null 2>&1 && nm_run=true
 
   jq -n -c --argjson night "$night" --argjson mouse "$mouse" --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "$anim" --arg awin "$awin" --arg aws "$aws" --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" \
     --argjson stOn "$st_on" --arg stW "$sw" --arg stH "$sh_" --arg stM "$st_method" --argjson input "$input" --arg layouts "$layouts" \
     --argjson monitors "$monitors" --argjson geo "$geo" --argjson wifi "$wifi" \
-    --argjson sinks "$sinks" --arg defsink "$defsink" --arg dns "$dns" \
+    --argjson sinks "$sinks" --arg defsink "$defsink" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" \
+    --arg loc "$loc" --argjson plug "$plug" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
     '{night: $night, mouse: $mouse, polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool},
       stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}, layouts: $layouts,
-      monitors: $monitors, input: $input, geo: $geo, wifi: $wifi, sinks: $sinks, defaultSink: $defsink, dns: $dns}'
+      monitors: $monitors, input: $input, geo: $geo, wifi: $wifi, sinks: $sinks, defaultSink: $defsink, dnsOn: $dnsOn, dnsHost: $dnsHost,
+      locState: $loc, plug: $plug, netMerge: {installed: $nmInst, running: $nmRun}}'
 }
 
 case "${1:-state}" in
@@ -114,10 +131,48 @@ case "${1:-state}" in
       size)    sput width "${3%x*}"; sput height "${3#*x}" ;;
       copy)    printf '%s' 'krmv-stretch %command%' | wl-copy 2>/dev/null; notify-send "Stretch" "Copied: krmv-stretch %command%  (paste it into the game's Steam Launch Options)" 2>/dev/null ;;
     esac ;;
-  dns)           # dns <host> | stop | test
+  dns)           # dns <host> | stop     prints {"ok":true|false,"msg":"...","warn":"..."}   (can take up to ~30 s)
     case "$2" in
-      stop) dns stop >/dev/null 2>&1 ;;
-      *)    dns "$2" >/dev/null 2>&1 ;;
+      stop) out="$(dns stop 2>&1 </dev/null)"; rc=$? ;;
+      *)    out="$(dns "$2" 2>&1 </dev/null)"; rc=$? ;;
+    esac
+    if [ "$rc" = 0 ]; then
+      if [ "$2" = stop ]; then msg="Back to your network's own DNS."; else msg="Now using $2."; fi
+      warn=""
+      case "$out" in *"DNS query: failed"*|*"HTTPS: failed"*) warn="Set, but a test lookup failed. Port 853 may be blocked on this network: turn it off if the internet is gone." ;; esac
+      jq -n -c --arg msg "$msg" --arg warn "$warn" '{ok: true, msg: $msg, warn: $warn}'
+    else
+      case "$rc" in
+        126|127) msg="Cancelled." ;;
+        *) msg="$(printf '%s\n' "$out" | sed -n 's/^Error: //p' | head -n1)"
+           [ -n "$msg" ] || msg="$(printf '%s\n' "$out" | grep -v '^$' | tail -n1)"
+           [ -n "$msg" ] || msg="It did not work (exit code $rc)." ;;
+      esac
+      jq -n -c --arg msg "$msg" '{ok: false, msg: $msg}'
+    fi ;;
+  phone)         # phone toggle | mount | umount | diagnose   (mount and diagnose can take a while: they run in the background)
+    case "$2" in
+      toggle|umount) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
+      mount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
+    esac ;;
+  plug)          # plug set <key> <value> | test power|usb
+    case "$2" in
+      set)  sh "$S/plug-sound.sh" set "$3" "$4" ;;
+      test) sh "$S/plug-sound.sh" test "$3" >/dev/null 2>&1 & ;;
+    esac ;;
+  location)      # location on | off   (the whole location service, for every app: GeoClue is masked or unmasked)
+    case "$2" in
+      off) pkexec sh -c 'systemctl stop geoclue.service 2>/dev/null; systemctl mask geoclue.service' >/dev/null 2>&1 \
+             || notify-send "Location" "Could not switch the location service off." 2>/dev/null ;;
+      on)  pkexec systemctl unmask geoclue.service >/dev/null 2>&1 \
+             && { a=/usr/lib/geoclue-2.0/demos/agent; pgrep -f "$a" >/dev/null 2>&1 || { [ -x "$a" ] && setsid "$a" >/dev/null 2>&1 & }; } \
+             || notify-send "Location" "Could not switch the location service on." 2>/dev/null ;;
+    esac ;;
+  netmerge)      # netmerge start | stop   (the tray program of net-merge: it combines Wi-Fi + phone / Ethernet)
+    command -v net-merge >/dev/null 2>&1 || exit 0
+    case "$2" in
+      start) if pgrep -x net-merge >/dev/null 2>&1; then net-merge on >/dev/null 2>&1; else setsid net-merge tray >/dev/null 2>&1 & fi ;;
+      stop)  net-merge quit >/dev/null 2>&1 ;;
     esac ;;
   display)       sh "$S/display.sh" "$2" "$3" ;;
   geo)           sh "$S/settings.sh" geo-set "$2" "$3" ;;
@@ -192,6 +247,8 @@ case "${1:-state}" in
       layouts)    sh "$S/layout.sh" ;;
       phone)      sh "$S/run-in-terminal.sh" yazi "$HOME/Phone" ;;
       cleanup)    sh "$S/run-in-terminal.sh" bash -c "sh $S/cleanup.sh; echo; read -r -p 'Press Enter to close ' _" ;;
+      plug-sounds) mkdir -p "$STATE/sounds"; sh "$S/run-in-terminal.sh" yazi "$STATE/sounds" ;;
+      netmerge)   sh "$S/run-in-terminal.sh" bash -c "net-merge list; echo; net-merge status; echo; read -r -p 'Press Enter to close ' _" ;;
     esac ;;
-  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | wifi | audio | open"; exit 1 ;;
+  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | location | phone | plug | netmerge | wifi | audio | open"; exit 1 ;;
 esac
