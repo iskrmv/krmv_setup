@@ -18,12 +18,15 @@ image_quality = 75
 # ---- Phone (MTP) folder: ~/Phone is a slow connection that answers ONE request at a time. Left alone, yazi reads every file it
 # lists (file type, preview, thumbnail), so a folder with GBs of zips or videos never stops "loading". These rules make yazi only
 # LIST anything under a folder named Phone: no file is read until you open, copy or move it.
-#   - previewers / preloaders: noop (yazi's built-in "do nothing")
-#   - fetchers (the file-type sniffing): our own do-nothing plugin plugins/skip-fetch.yazi, in the same group as yazi's mime fetcher
-#     (install.sh renames group -> id for yazi older than 26.5.6)
+#   - previewers / preloaders: yazi's built-in "noop" (does nothing)
+#   - fetchers (the file type): our copy of the mime-ext plugin gives the type from the file NAME, with no reading. yazi needs a type
+#     to open a file with the right program (video, image, pdf...). Folders keep yazi's normal rule, listed first.
+#   - the fetcher must be in the same group as yazi's own mime fetchers so those are skipped
+#     (install.sh renames group -> id for yazi older than 26.5.6, and falls back to noop below 26.8.15)
 [plugin]
 prepend_fetchers = [
-	{ url = "**/Phone/**", run = "skip-fetch", prio = "high", group = "mime" },    # fetcher-key
+	{ url = "*/", run = "mime.dir", prio = "high", group = "mime" },
+	{ url = "**/Phone/**", run = "mime-ext.local", prio = "high", group = "mime" },    # fetcher-key
 ]
 prepend_previewers = [ { url = "**/Phone/**", run = "noop" } ]
 prepend_preloaders = [ { url = "**/Phone/**", run = "noop" } ]

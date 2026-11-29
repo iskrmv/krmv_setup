@@ -20,8 +20,6 @@ state() {
   # never touch ~/Phone here (this runs every 4 s and would queue up with yazi on the slow phone connection)
   pm_mounted=false; [ "$(sh "$S/phone-mount.sh" mountednow 2>/dev/null)" = yes ] && pm_mounted=true
   pm_tool=false; command -v jmtpfs >/dev/null 2>&1 && pm_tool=true
-  pm_adbsafe=true; [ "$(sh "$S/phone-mount.sh" adbguard 2>/dev/null)" = off ] && pm_adbsafe=false
-  pm_adbnow=false; [ "$(sh "$S/phone-mount.sh" adbnow 2>/dev/null)" = yes ] && pm_adbnow=true
   aget() { v="$(sed -n "s/^$1=//p" "$STATE/animations.conf" 2>/dev/null | head -n1)"; echo "${v:-$2}"; }
   anim="$(aget preset sharp)"; awin="$(aget window auto)"; aws="$(aget workspace auto)"
   [ "$(sget enabled)" = 1 ] && st_on=true || st_on=false
@@ -72,12 +70,12 @@ state() {
   nm_inst=false; command -v net-merge >/dev/null 2>&1 && nm_inst=true
   nm_run=false; pgrep -x net-merge >/dev/null 2>&1 && nm_run=true
 
-  jq -n -c --argjson night "$night" --argjson mouse "$mouse" --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "$anim" --arg awin "$awin" --arg aws "$aws" --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" --argjson pmAdbSafe "$pm_adbsafe" --argjson pmAdbNow "$pm_adbnow" \
+  jq -n -c --argjson night "$night" --argjson mouse "$mouse" --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "$anim" --arg awin "$awin" --arg aws "$aws" --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" \
     --argjson stOn "$st_on" --arg stW "$sw" --arg stH "$sh_" --arg stM "$st_method" --argjson input "$input" --arg layouts "$layouts" \
     --argjson monitors "$monitors" --argjson geo "$geo" --argjson wifi "$wifi" \
     --argjson sinks "$sinks" --arg defsink "$defsink" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" \
     --arg loc "$loc" --argjson plug "$plug" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
-    '{night: $night, mouse: $mouse, polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool, adbSafe: $pmAdbSafe, adb: $pmAdbNow},
+    '{night: $night, mouse: $mouse, polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool},
       stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}, layouts: $layouts,
       monitors: $monitors, input: $input, geo: $geo, wifi: $wifi, sinks: $sinks, defaultSink: $defsink, dnsOn: $dnsOn, dnsHost: $dnsHost,
       locState: $loc, plug: $plug, netMerge: {installed: $nmInst, running: $nmRun}}'
@@ -153,9 +151,9 @@ case "${1:-state}" in
       esac
       jq -n -c --arg msg "$msg" '{ok: false, msg: $msg}'
     fi ;;
-  phone)         # phone toggle | adb-toggle | mount | umount | diagnose   (mount and diagnose can take a while: they run in the background)
+  phone)         # phone toggle | mount | umount | diagnose   (mount and diagnose can take a while: they run in the background)
     case "$2" in
-      toggle|adb-toggle) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
+      toggle) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
       mount|umount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
     esac ;;
   plug)          # plug set <key> <value> | test power|usb

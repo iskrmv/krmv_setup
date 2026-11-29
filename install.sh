@@ -259,13 +259,16 @@ link_cfg "$CFG/hypr/theme/hyprlock/hyprlock.conf"  "$CFG/hypr/hyprlock.conf"
 link_cfg "$CFG/hypr/theme/fastfetch/config.jsonc"  "$CFG/fastfetch/config.jsonc"
 link_cfg "$CFG/hypr/theme/yazi/yazi.toml"          "$CFG/yazi/yazi.toml"
 
-# yazi: the do-nothing fetcher plugin for ~/Phone (see yazi.toml), and the right key name for the installed yazi version
+# yazi: the ~/Phone rules (see yazi.toml). The mime-ext plugin gives files a type from their name, so they can be opened without
+# yazi reading them over the slow phone connection; the right key name depends on the installed yazi version.
+rm -rf "$CFG/yazi/plugins/skip-fetch.yazi" "$CFG/yazi/plugins/mime-ext.yazi"      # skip-fetch: an earlier version of this setup
 mkdir -p "$CFG/yazi/plugins"
-rm -rf "$CFG/yazi/plugins/skip-fetch.yazi"
-cp -r "$CFG/hypr/theme/yazi/plugins/skip-fetch.yazi" "$CFG/yazi/plugins/skip-fetch.yazi"
+cp -r "$CFG/hypr/theme/yazi/plugins/mime-ext.yazi" "$CFG/yazi/plugins/mime-ext.yazi"
 yz_ver="$(yazi --version 2>/dev/null | sed -n 's/^Yazi \([0-9][0-9.]*\).*/\1/p' | head -n1)"
-if [ -n "$yz_ver" ] && [ "$(printf '%s\n26.5.6\n' "$yz_ver" | sort -V | head -n1)" != "26.5.6" ]; then
-  sed -i 's/group = "mime"/id = "mime"/' "$CFG/hypr/theme/yazi/yazi.toml"     # yazi before 26.5.6 calls it "id"
+yz_older() { [ "$(printf '%s\n%s\n' "$yz_ver" "$1" | sort -V | head -n1)" != "$1" ]; }       # is the installed yazi older than $1?
+if [ -n "$yz_ver" ]; then
+  yz_older 26.5.6 && sed -i 's/group = "mime"/id = "mime"/' "$CFG/hypr/theme/yazi/yazi.toml"     # before 26.5.6 it is called "id"
+  yz_older 26.8.15 && sed -i 's/run = "mime-ext.local"/run = "noop"/' "$CFG/hypr/theme/yazi/yazi.toml"   # the plugin needs 26.8.15
 fi
 
 say "Setting up system-wide dark mode"
