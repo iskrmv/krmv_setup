@@ -20,7 +20,9 @@ mkdir -p "$STATE"
 log()  { printf '%s  %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 note() { notify-send -i phone "Phone" "$1" 2>/dev/null; echo "$1"; log "$1"; }
 mounted() { grep -qs " $MP " "${KRMV_MOUNTS:-/proc/mounts}" 2>/dev/null; }          # /proc/mounts also lists a dead mount left by a pulled-out phone
-healthy() { mounted && ls "$MP" >/dev/null 2>&1; }
+# "is the phone really still there?" WITHOUT touching ~/Phone (every access is a request to the phone, which answers one at a time
+# and would queue up with yazi): mounted + jmtpfs still running + the file-transfer USB interface still present
+healthy() { mounted && pgrep -x "${KRMV_JMTPFS_PROC:-jmtpfs}" >/dev/null 2>&1 && mtp_iface; }
 # USB interfaces are read from sysfs (no USB traffic at all): adb = class ff / subclass 42 / protocol 01;
 # file transfer = PTP 06/01/01 or Android's MTP ff/ff/00
 adb_iface() {
@@ -40,7 +42,7 @@ mtp_iface() {
 # adb or scrcpy is using a phone: do not touch it (unless the user switched the guard off in Settings)
 adb_blocked() { [ ! -e "$ADBOK" ] && { adb_iface || pgrep -x scrcpy >/dev/null 2>&1; }; }
 # is there an MTP device right now? The USB device is only opened (by jmtpfs) when sysfs says there is a file-transfer interface.
-probe()   { mtp_iface && jmtpfs -l 2>/dev/null | grep -Eq '^[0-9]+, [0-9]+, 0x'; }
+probe()   { mtp_iface && timeout 10 jmtpfs -l 2>/dev/null | grep -Eq '^[0-9]+, [0-9]+, 0x'; }
 
 GENF="${XDG_RUNTIME_DIR:-/tmp}/krmv-phone-gen"
 gen()  { cat "$GENF" 2>/dev/null || echo 0; }
@@ -51,9 +53,9 @@ drop_dir() { mounted || rmdir "$MP" 2>/dev/null; return 0; }
 
 do_umount() {
   if ! mounted; then log "umount: nothing mounted"; drop_dir; return 0; fi
-  out="$(fusermount -u "$MP" 2>&1 || fusermount3 -u "$MP" 2>&1)" && { log "unmounted"; drop_dir; return 0; }
+  out="$(timeout 15 fusermount -u "$MP" 2>&1 || timeout 15 fusermount3 -u "$MP" 2>&1)" && { log "unmounted"; drop_dir; return 0; }
   log "umount failed: $out - trying a lazy unmount"
-  fusermount -uz "$MP" 2>/dev/null || fusermount3 -uz "$MP" 2>/dev/null || umount -l "$MP" 2>/dev/null
+  timeout 15 fusermount -uz "$MP" 2>/dev/null || timeout 15 fusermount3 -uz "$MP" 2>/dev/null || timeout 15 umount -l "$MP" 2>/dev/null
   drop_dir
 }
 
@@ -83,7 +85,7 @@ do_mount() {         # do_mount [quiet]    quiet = say nothing unless it worked 
   max=8; [ "$1" = quiet ] && max=3
   tries=0; told=0
   while [ "$tries" -lt "$max" ]; do
-    out="$(jmtpfs "$MP" 2>&1)"; rc=$?
+    out="$(timeout 40 jmtpfs "$MP" 2>&1)"; rc=$?
     log "jmtpfs rc=$rc: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
     if [ "$rc" = 0 ] && mounted; then
       if [ -n "$GEN_EXPECT" ] && [ "$(gen)" != "$GEN_EXPECT" ]; then       # the phone was pulled out meanwhile
@@ -125,12 +127,26 @@ auto_try() {
   else log "usb device added, but it never showed up as an MTP device"; fi
 }
 
+reap() {
+  if mounted; then
+    healthy || { log "the phone is gone: cleaning up"; do_umount; note "Phone disconnected."; }
+  else
+    drop_dir
+  fi
+}
+
 watch() {
   exec 9>"${XDG_RUNTIME_DIR:-/tmp}/krmv-phone-watch.lock"
   flock -n 9 || exit 0
   log "watcher started"
   mounted || rmdir "$MP" 2>/dev/null
   [ -e "$FLAG" ] || ( sleep 6; probe && do_mount quiet ) &          # a phone that is already plugged in at login
+  # Reaper: every 3 seconds, without touching ~/Phone at all (only /proc/mounts, the process list and sysfs): when the phone is gone
+  # (pulled out, or switched to charge-only) unmount the dead mount and remove the empty ~/Phone folder. This does not depend on
+  # udev events arriving, so a missed event can never leave the folder behind.
+  ( exec 9>&-; while sleep 3; do reap; done ) &
+  reaper=$!
+  trap 'kill "$reaper" 2>/dev/null' EXIT INT TERM
   action=""; devtype=""
   udevadm monitor --udev --subsystem-match=usb --property 2>/dev/null | while IFS= read -r line; do
     case "$line" in
@@ -158,7 +174,7 @@ diagnose() {
   {
     echo "== jmtpfs ==";  command -v jmtpfs || echo "NOT INSTALLED"
     echo "== jmtpfs -l =="; jmtpfs -l 2>&1
-    echo "== mounted? =="; grep " $MP " /proc/mounts 2>&1; ls -ld "$MP" 2>&1; ls "$MP" 2>&1 | head
+    echo "== mounted? =="; grep " $MP " /proc/mounts 2>&1; ls -ld "$MP" 2>&1; timeout 3 ls "$MP" 2>&1 | head
     echo "== usb devices =="; lsusb 2>&1 | head -20
     echo "== adb interface present? =="; if adb_iface; then echo yes; else echo no; fi
     echo "== file-transfer interface present? =="; if mtp_iface; then echo yes; else echo no; fi
@@ -181,6 +197,7 @@ case "${1:-status}" in
   umount|unmount) if mounted; then do_umount; mounted && note "Could not unmount: a program is using ~/Phone. Close it and try again." || note "Phone unmounted. You can unplug it."; else note "No phone is mounted."; fi ;;
   toggle) if [ -e "$FLAG" ]; then rm -f "$FLAG"; note "Phones will be mounted automatically."; else : > "$FLAG"; note "Automatic phone mounting is OFF."; fi ;;
   status) if [ -e "$FLAG" ]; then echo off; else echo on; fi ;;
+  mountednow) if healthy; then echo yes; else echo no; fi ;;
   adbguard) if [ -e "$ADBOK" ]; then echo off; else echo on; fi ;;
   adbnow)   if adb_iface || pgrep -x scrcpy >/dev/null 2>&1; then echo yes; else echo no; fi ;;
   adb-toggle) if [ -e "$ADBOK" ]; then rm -f "$ADBOK"; note "adb is protected: phones with USB debugging are not mounted."; else : > "$ADBOK"; note "Phones are mounted even when USB debugging is on (this can cut adb)."; fi ;;

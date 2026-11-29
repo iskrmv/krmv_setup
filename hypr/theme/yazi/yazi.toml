@@ -15,13 +15,20 @@ image_delay = 0
 image_filter = "lanczos3"
 image_quality = 75
 
-# ---- Phone (MTP) folder: ~/Phone is a slow, one-request-at-a-time connection. Without these rules yazi opens every file
-# of the folder you look at (preview, file type, thumbnails) and everything queues behind that: "loading" forever and a
-# frozen copy. The rules switch the automatic reading off for any folder named Phone; files still open and copy normally.
+# ---- Phone (MTP) folder: ~/Phone is a slow connection that answers ONE request at a time. Left alone, yazi reads every file it
+# lists (file type, preview, thumbnail), so a folder with GBs of zips or videos never stops "loading". These rules make yazi only
+# LIST anything under a folder named Phone: no file is read until you open, copy or move it.
+#   - previewers / preloaders: noop (yazi's built-in "do nothing")
+#   - fetchers (the file-type sniffing): our own do-nothing plugin plugins/skip-fetch.yazi, in the same group as yazi's mime fetcher
+#     (install.sh renames group -> id for yazi older than 26.5.6)
 [plugin]
+prepend_fetchers = [
+	{ url = "**/Phone/**", run = "skip-fetch", prio = "high", group = "mime" },    # fetcher-key
+]
 prepend_previewers = [ { url = "**/Phone/**", run = "noop" } ]
 prepend_preloaders = [ { url = "**/Phone/**", run = "noop" } ]
 
 [tasks]
 file_workers = 1           # the phone does one thing at a time: copy / move one file after another, no pile-up
 preload_workers = 1
+fetch_workers = 1

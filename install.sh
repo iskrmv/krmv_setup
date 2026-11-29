@@ -259,6 +259,15 @@ link_cfg "$CFG/hypr/theme/hyprlock/hyprlock.conf"  "$CFG/hypr/hyprlock.conf"
 link_cfg "$CFG/hypr/theme/fastfetch/config.jsonc"  "$CFG/fastfetch/config.jsonc"
 link_cfg "$CFG/hypr/theme/yazi/yazi.toml"          "$CFG/yazi/yazi.toml"
 
+# yazi: the do-nothing fetcher plugin for ~/Phone (see yazi.toml), and the right key name for the installed yazi version
+mkdir -p "$CFG/yazi/plugins"
+rm -rf "$CFG/yazi/plugins/skip-fetch.yazi"
+cp -r "$CFG/hypr/theme/yazi/plugins/skip-fetch.yazi" "$CFG/yazi/plugins/skip-fetch.yazi"
+yz_ver="$(yazi --version 2>/dev/null | sed -n 's/^Yazi \([0-9][0-9.]*\).*/\1/p' | head -n1)"
+if [ -n "$yz_ver" ] && [ "$(printf '%s\n26.5.6\n' "$yz_ver" | sort -V | head -n1)" != "26.5.6" ]; then
+  sed -i 's/group = "mime"/id = "mime"/' "$CFG/hypr/theme/yazi/yazi.toml"     # yazi before 26.5.6 calls it "id"
+fi
+
 say "Setting up system-wide dark mode"
 link_cfg "$CFG/hypr/theme/gtk/settings3.ini"             "$CFG/gtk-3.0/settings.ini"
 link_cfg "$CFG/hypr/theme/gtk/settings4.ini"             "$CFG/gtk-4.0/settings.ini"

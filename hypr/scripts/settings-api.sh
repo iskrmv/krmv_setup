@@ -17,7 +17,8 @@ state() {
   [ -e "$STATE/polkit-stock" ] && classic=true || classic=false
   [ -e "$STATE/battery-warn-off" ] && bwarn=false || bwarn=true
   pm_auto=false; [ "$(sh "$S/phone-mount.sh" status 2>/dev/null)" = on ] && pm_auto=true
-  pm_mounted=false; mountpoint -q "$HOME/Phone" 2>/dev/null && ls "$HOME/Phone" >/dev/null 2>&1 && pm_mounted=true
+  # never touch ~/Phone here (this runs every 4 s and would queue up with yazi on the slow phone connection)
+  pm_mounted=false; [ "$(sh "$S/phone-mount.sh" mountednow 2>/dev/null)" = yes ] && pm_mounted=true
   pm_tool=false; command -v jmtpfs >/dev/null 2>&1 && pm_tool=true
   pm_adbsafe=true; [ "$(sh "$S/phone-mount.sh" adbguard 2>/dev/null)" = off ] && pm_adbsafe=false
   pm_adbnow=false; [ "$(sh "$S/phone-mount.sh" adbnow 2>/dev/null)" = yes ] && pm_adbnow=true
@@ -154,8 +155,8 @@ case "${1:-state}" in
     fi ;;
   phone)         # phone toggle | adb-toggle | mount | umount | diagnose   (mount and diagnose can take a while: they run in the background)
     case "$2" in
-      toggle|umount|adb-toggle) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
-      mount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
+      toggle|adb-toggle) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
+      mount|umount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
     esac ;;
   plug)          # plug set <key> <value> | test power|usb
     case "$2" in
