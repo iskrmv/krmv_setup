@@ -18,7 +18,7 @@ PanelWindow {
 
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
-    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true }, stretch: { enabled: false, width: 1440, height: 1080 },
+    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true, adbSafe: true, adb: false }, stretch: { enabled: false, width: 1440, height: 1080 },
                         layouts: "", dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     property bool hasBattery: true                 // set by shell.qml: a laptop has a battery, a desktop PC does not
     property string lastState: ""                  // the last state text: the page is only redrawn when something really changed
@@ -1219,6 +1219,13 @@ PanelWindow {
                             theme: app.theme; title: "Mount phones automatically"
                             subtitle: app.st.phone.tool ? "Switch it off if you never want a phone mounted by itself." : "jmtpfs is missing: run the setup installer again."
                             Toggle { theme: app.theme; on: app.st.phone.auto; onToggled: app.act(["phone", "toggle"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Keep adb and scrcpy working"
+                            subtitle: (app.st.phone.adb ? "USB debugging is on for the connected phone. " : "")
+                                      + (app.st.phone.adbSafe ? "A phone with USB debugging is never mounted: mounting its files can cut adb and scrcpy."
+                                                              : "Off: phones are mounted even with USB debugging on. This can cut adb and scrcpy.")
+                            Toggle { theme: app.theme; on: app.st.phone.adbSafe; onToggled: app.act(["phone", "adb-toggle"]) }
                         }
                         UiRow {
                             theme: app.theme; title: app.st.phone.mounted ? "A phone is mounted" : "No phone mounted"

@@ -14,3 +14,14 @@ wrap = "yes"
 image_delay = 0
 image_filter = "lanczos3"
 image_quality = 75
+
+# ---- Phone (MTP) folder: ~/Phone is a slow, one-request-at-a-time connection. Without these rules yazi opens every file
+# of the folder you look at (preview, file type, thumbnails) and everything queues behind that: "loading" forever and a
+# frozen copy. The rules switch the automatic reading off for any folder named Phone; files still open and copy normally.
+[plugin]
+prepend_previewers = [ { url = "**/Phone/**", run = "noop" } ]
+prepend_preloaders = [ { url = "**/Phone/**", run = "noop" } ]
+
+[tasks]
+file_workers = 1           # the phone does one thing at a time: copy / move one file after another, no pile-up
+preload_workers = 1

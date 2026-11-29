@@ -4,25 +4,57 @@
 #   phone-mount.sh mount      mount now            phone-mount.sh umount     unmount (safe to unplug afterwards)
 #   phone-mount.sh toggle     switch the automatic mounting on / off          phone-mount.sh status     on | off
 #   phone-mount.sh diagnose   collect everything needed to find out why it does not work (copied to the clipboard)
+#   phone-mount.sh adb-toggle switch "keep adb / scrcpy alive" (default ON: a phone with USB debugging on is never mounted by itself)
+# Why: mounting a phone as files (libmtp) resets its USB connection when it opens the device, and that cuts adb and scrcpy.
 # USB sticks are NOT touched: only phones, tablets and players that speak MTP.
 # The phone is mounted with jmtpfs (package jmtpfs) in ~/Phone; there is one folder per storage inside it.
 # Log: ~/.local/state/krmv-setup/phone-mount.log
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
 MP="$HOME/Phone"
 FLAG="$STATE/phone-automount-off"
+ADBOK="$STATE/phone-mount-with-adb"       # this file exists = the user allowed mounting even when adb is on
+USBSYS="${KRMV_USB_SYS:-/sys/bus/usb/devices}"
 LOG="$STATE/phone-mount.log"
+GEN_EXPECT=""
 mkdir -p "$STATE"
 log()  { printf '%s  %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 note() { notify-send -i phone "Phone" "$1" 2>/dev/null; echo "$1"; log "$1"; }
-mounted() { grep -qs " $MP " /proc/mounts 2>/dev/null; }          # /proc/mounts also lists a dead mount left by a pulled-out phone
+mounted() { grep -qs " $MP " "${KRMV_MOUNTS:-/proc/mounts}" 2>/dev/null; }          # /proc/mounts also lists a dead mount left by a pulled-out phone
 healthy() { mounted && ls "$MP" >/dev/null 2>&1; }
-probe()   { jmtpfs -l 2>/dev/null | grep -Eq '^[0-9]+, [0-9]+, 0x'; }       # is there an MTP device right now?
+# USB interfaces are read from sysfs (no USB traffic at all): adb = class ff / subclass 42 / protocol 01;
+# file transfer = PTP 06/01/01 or Android's MTP ff/ff/00
+adb_iface() {
+  for i in "$USBSYS"/*:*; do
+    [ "$(cat "$i/bInterfaceClass" 2>/dev/null)" = ff ] && [ "$(cat "$i/bInterfaceSubClass" 2>/dev/null)" = 42 ] \
+      && [ "$(cat "$i/bInterfaceProtocol" 2>/dev/null)" = 01 ] && return 0
+  done
+  return 1
+}
+mtp_iface() {
+  for i in "$USBSYS"/*:*; do
+    t="$(cat "$i/bInterfaceClass" 2>/dev/null):$(cat "$i/bInterfaceSubClass" 2>/dev/null):$(cat "$i/bInterfaceProtocol" 2>/dev/null)"
+    [ "$t" = 06:01:01 ] || [ "$t" = ff:ff:00 ] && return 0
+  done
+  return 1
+}
+# adb or scrcpy is using a phone: do not touch it (unless the user switched the guard off in Settings)
+adb_blocked() { [ ! -e "$ADBOK" ] && { adb_iface || pgrep -x scrcpy >/dev/null 2>&1; }; }
+# is there an MTP device right now? The USB device is only opened (by jmtpfs) when sysfs says there is a file-transfer interface.
+probe()   { mtp_iface && jmtpfs -l 2>/dev/null | grep -Eq '^[0-9]+, [0-9]+, 0x'; }
+
+GENF="${XDG_RUNTIME_DIR:-/tmp}/krmv-phone-gen"
+gen()  { cat "$GENF" 2>/dev/null || echo 0; }
+bump() { echo $(( $(gen) + 1 )) > "$GENF"; }        # counts "a USB device was pulled out": a mount that finishes after it is undone
+
+# the ~/Phone folder exists only while a phone is mounted: when nothing is mounted any more, the empty folder goes away
+drop_dir() { mounted || rmdir "$MP" 2>/dev/null; return 0; }
 
 do_umount() {
-  if ! mounted; then log "umount: nothing mounted"; return 0; fi
-  out="$(fusermount -u "$MP" 2>&1 || fusermount3 -u "$MP" 2>&1)" && { log "unmounted"; return 0; }
+  if ! mounted; then log "umount: nothing mounted"; drop_dir; return 0; fi
+  out="$(fusermount -u "$MP" 2>&1 || fusermount3 -u "$MP" 2>&1)" && { log "unmounted"; drop_dir; return 0; }
   log "umount failed: $out - trying a lazy unmount"
   fusermount -uz "$MP" 2>/dev/null || fusermount3 -uz "$MP" 2>/dev/null || umount -l "$MP" 2>/dev/null
+  drop_dir
 }
 
 # gvfs (installed with many file managers) can hold the phone for itself; jmtpfs then cannot open it
@@ -37,6 +69,11 @@ do_mount() {         # do_mount [quiet]    quiet = say nothing unless it worked 
   exec 8>"${XDG_RUNTIME_DIR:-/tmp}/krmv-phone-mount.lock"
   flock -n 8 || { log "another mount is running"; return 0; }
   healthy && { log "already mounted"; return 0; }
+  if adb_blocked; then
+    log "adb / scrcpy is using the phone: not mounting it"
+    [ "$1" = quiet ] || note "USB debugging (adb) is on for this phone, and mounting its files can cut adb and scrcpy. To mount it anyway, switch off Settings > System > Phone > Keep adb working."
+    return 1
+  fi
   mounted && do_umount                              # a stale mount of a phone that was pulled out
   if ! probe; then
     [ "$1" = quiet ] || note "No phone found. Connect it, unlock it and choose File transfer (MTP)."
@@ -49,6 +86,9 @@ do_mount() {         # do_mount [quiet]    quiet = say nothing unless it worked 
     out="$(jmtpfs "$MP" 2>&1)"; rc=$?
     log "jmtpfs rc=$rc: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
     if [ "$rc" = 0 ] && mounted; then
+      if [ -n "$GEN_EXPECT" ] && [ "$(gen)" != "$GEN_EXPECT" ]; then       # the phone was pulled out meanwhile
+        log "a usb device left while mounting - undoing"; do_umount; return 1
+      fi
       note "Phone mounted in ~/Phone. Open it with:  yazi ~/Phone"
       return 0
     fi
@@ -73,6 +113,8 @@ auto_try() {
   while [ "$n" -lt 20 ]; do
     [ -e "$FLAG" ] && return 0
     healthy && return 0
+    adb_blocked && { log "adb / scrcpy is using the phone: leaving it alone"; return 0; }
+    GEN_EXPECT="$(gen)"
     if probe; then
       seen=1
       do_mount quiet && return 0
@@ -87,6 +129,7 @@ watch() {
   exec 9>"${XDG_RUNTIME_DIR:-/tmp}/krmv-phone-watch.lock"
   flock -n 9 || exit 0
   log "watcher started"
+  mounted || rmdir "$MP" 2>/dev/null
   [ -e "$FLAG" ] || ( sleep 6; probe && do_mount quiet ) &          # a phone that is already plugged in at login
   action=""; devtype=""
   udevadm monitor --udev --subsystem-match=usb --property 2>/dev/null | while IFS= read -r line; do
@@ -98,8 +141,11 @@ watch() {
           if [ "$action" = add ] && { [ "$devtype" = usb_device ] || [ "$devtype" = usb_interface ]; }; then
             log "usb $devtype added"
             auto_try &
-          elif [ "$action" = remove ] && [ "$devtype" = usb_device ] && mounted; then
-            ( sleep 1; healthy || { do_umount; note "Phone disconnected."; } ) &
+          elif [ "$action" = remove ] && [ "$devtype" = usb_device ]; then
+            bump
+            ( sleep 1
+              if mounted; then healthy || { do_umount; note "Phone disconnected."; }
+              else drop_dir; fi ) &
           fi
         fi
         action=""; devtype="" ;;
@@ -114,6 +160,10 @@ diagnose() {
     echo "== jmtpfs -l =="; jmtpfs -l 2>&1
     echo "== mounted? =="; grep " $MP " /proc/mounts 2>&1; ls -ld "$MP" 2>&1; ls "$MP" 2>&1 | head
     echo "== usb devices =="; lsusb 2>&1 | head -20
+    echo "== adb interface present? =="; if adb_iface; then echo yes; else echo no; fi
+    echo "== file-transfer interface present? =="; if mtp_iface; then echo yes; else echo no; fi
+    echo "== scrcpy running? =="; pgrep -x scrcpy >/dev/null 2>&1 && echo yes || echo no
+    echo "== keep-adb guard =="; if [ -e "$ADBOK" ]; then echo "OFF (mounts even with adb)"; else echo "on"; fi
     echo "== fuse =="; ls -l /dev/fuse 2>&1; command -v fusermount fusermount3
     echo "== libmtp udev rules =="; for r in /usr/lib/udev/rules.d/*mtp*; do [ -e "$r" ] && echo "$r"; done
     echo "== processes that can hold the phone =="; pgrep -a gvfs 2>&1 | head
@@ -131,6 +181,9 @@ case "${1:-status}" in
   umount|unmount) if mounted; then do_umount; mounted && note "Could not unmount: a program is using ~/Phone. Close it and try again." || note "Phone unmounted. You can unplug it."; else note "No phone is mounted."; fi ;;
   toggle) if [ -e "$FLAG" ]; then rm -f "$FLAG"; note "Phones will be mounted automatically."; else : > "$FLAG"; note "Automatic phone mounting is OFF."; fi ;;
   status) if [ -e "$FLAG" ]; then echo off; else echo on; fi ;;
+  adbguard) if [ -e "$ADBOK" ]; then echo off; else echo on; fi ;;
+  adbnow)   if adb_iface || pgrep -x scrcpy >/dev/null 2>&1; then echo yes; else echo no; fi ;;
+  adb-toggle) if [ -e "$ADBOK" ]; then rm -f "$ADBOK"; note "adb is protected: phones with USB debugging are not mounted."; else : > "$ADBOK"; note "Phones are mounted even when USB debugging is on (this can cut adb)."; fi ;;
   diagnose) diagnose ;;
   *) echo "Usage: $0 [watch|mount|umount|toggle|status|diagnose]"; exit 1 ;;
 esac
