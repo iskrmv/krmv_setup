@@ -90,7 +90,7 @@ Three rules keep the laziness honest:
 | **Laptop or desktop** | The battery indicator in the bar, the low-battery warnings and the charger sound appear **only when the computer has a battery**. A desktop PC never sees them. Nothing to configure: it is detected at install time and again while the bar runs |
 | **Audio** | Settings → Audio: **"Laptop speakers too quiet?"** raises every hidden ALSA level (Master, Speaker, PCM...) to 100% and saves it; select an output; copy diagnostics |
 | **Calendar reminders** | Click the clock → **Reminders** tab: pick a day, type `HH:MM` and a text, Enter. At that minute a notification pops up. Days with reminders get a dot in the hover calendar. Stored in `~/.local/state/krmv-setup/reminders.json` |
-| **rofi launcher** | `ALT + SPACE`: **`Tab` switches between the app list and the list of command-line / terminal programs**; type letters and apps that **start** with them come first, looser guesses below (`len` → Lens... first, Blender after). For command-line / terminal tools type **`run <command>`** (`run btop`, `run tork`, `run nvim`): it opens in your terminal and waits for Enter when the command ends. A bare command name also works. Mistyped name → a clear red error box. Scrolling is right for touchpad **and** mouse (a small `rofi` wrapper handles it) |
+| **rofi launcher** | `ALT + SPACE`: **`Tab` switches to a plain command box: nothing is listed, type a command and press Enter and it opens** (terminal programs like `btop`, `tork`, `nvim` in your terminal, GUI programs directly); `Tab` again goes back to the apps; type letters and apps that **start** with them come first, looser guesses below (`len` → Lens... first, Blender after). Type **`run <command>`** (`run btop`, `run tork`) in either mode to open it in your terminal and keep the window until you press Enter. Mistyped name → a clear red error box. Scrolling is right for touchpad **and** mouse (a small `rofi` wrapper handles it) |
 
 | **yazi** | Preview pane and image previews are on by default (hidden files are off; press `.` in yazi to toggle them); everything opens with your default apps (`xdg-open`). Settings → Default apps → **More** picks an app per exact file type |
 
@@ -103,7 +103,7 @@ Three rules keep the laziness honest:
 | I want to... | Do this |
 | --- | --- |
 | Open an app | `ALT + SPACE`, type its first letters, Enter |
-| Run a command-line tool | `ALT + SPACE`, press `Tab` for the command list (or type `run btop`), Enter |
+| Run a command-line tool | `ALT + SPACE`, press `Tab` (a command box with no list), type `btop`, Enter (or type `run btop` to keep the terminal open at the end) |
 | Switch between open windows | Hold `ALT`, tap `TAB` for the next one (`SHIFT + TAB` goes back), let go of `ALT` to switch. A quick tap = previous window |
 | Go back to the classic password dialog | `SUPER + I` → Password dialog (themed / classic) |
 | Change resolution, scale, rotation, screen position | `SUPER + I` → Display (12 seconds to confirm, otherwise it goes back) |
@@ -170,7 +170,7 @@ Press **SUPER + /** at any time to see this list on screen.
 | `SUPER + Return` | Terminal (kitty). The HP Omen key does the same |
 | `SUPER + E` | Default file manager (yazi) |
 | `SUPER + V` | Clipboard history |
-| `SUPER + .` | Emoji picker |
+| `SUPER + .` | Emoji picker: type letters and emoji whose **name starts with them come first** (`fir` → fire, fireworks, fire engine), then looser guesses (a later word, or a keyword: `laugh`, `lol`); the choice is copied to the clipboard |
 | `SUPER + SHIFT + P` | Color picker (copy a hex value) |
 | `SUPER + SHIFT + O` | Camera |
 | `SUPER + SHIFT + T` | System monitor (btop, in the default terminal) |

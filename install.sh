@@ -189,6 +189,7 @@ rm -f "$CFG/hypr/conf/mice.lua" "$CFG/hypr/scripts/mouse-scroll.sh"   # leftover
 sudo install -Dm755 "$HERE/hypr/scripts/sudogui.sh" /usr/local/bin/sudogui
 sudo install -Dm755 "$HERE/hypr/scripts/krmv-stretch.sh" /usr/local/bin/krmv-stretch   # stretched resolution for games (Steam launch option: krmv-stretch %command%)
 sudo install -Dm755 "$HERE/hypr/scripts/run-cmd.sh" /usr/local/bin/run-cmd      # the rofi launcher runs typed commands through it
+sudo install -Dm755 "$HERE/hypr/scripts/launcher-run.sh" /usr/local/bin/rofi-run   # the launcher's "run" mode (Tab): a command box with no list
 # "rofi" wrapper: fixes the scroll direction inside rofi for touchpad AND mouse (calls the real /usr/bin/rofi)
 sudo install -Dm755 "$HERE/hypr/scripts/rofi-wrap.sh" /usr/local/bin/rofi
 
