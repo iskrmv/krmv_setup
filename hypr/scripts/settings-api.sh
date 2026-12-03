@@ -2,7 +2,7 @@
 # Backend of the Settings app (theme/quickshell/SettingsApp.qml). The app only draws; this script reads and changes things.
 #   settings-api.sh state                 print everything the app shows, as one JSON object
 #   settings-api.sh <action> [arguments]  do one thing (toggle-night, toggle-mouse, polkit, stretch, dns, display, geo,
-#                                         location, phone, plug, netmerge, wifi, audio, open); the app asks for the state again afterwards
+#                                         location, phone, plug, layout, appearance, netmerge, wifi, audio, open); the app asks for the state again afterwards
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
 CFG="${HYPR_CFG:-$HOME/.config/hypr}"
 S="$CFG/scripts"
@@ -67,6 +67,7 @@ state() {
     *"No such file"*|*"not-found"*|*"does not exist"*) loc=missing ;;
   esac
   plug="$(sh "$S/plug-sound.sh" json 2>/dev/null)"; [ -n "$plug" ] || plug='{"enabled":true,"power":true,"usb":true,"style":"classic","volume":70,"themeOk":true,"customOk":false}'
+  appearance="$(sh "$S/appearance.sh" get 2>/dev/null)"; [ -n "$appearance" ] || appearance='{"font":"JetBrainsMono Nerd Font","termFont":"JetBrainsMono Nerd Font","cursor":"default","cursorSize":24}'
   nm_inst=false; command -v net-merge >/dev/null 2>&1 && nm_inst=true
   nm_run=false; pgrep -x net-merge >/dev/null 2>&1 && nm_run=true
 
@@ -74,11 +75,11 @@ state() {
     --argjson stOn "$st_on" --arg stW "$sw" --arg stH "$sh_" --arg stM "$st_method" --argjson input "$input" --arg layouts "$layouts" \
     --argjson monitors "$monitors" --argjson geo "$geo" --argjson wifi "$wifi" \
     --argjson sinks "$sinks" --arg defsink "$defsink" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" \
-    --arg loc "$loc" --argjson plug "$plug" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
+    --arg loc "$loc" --argjson appearance "$appearance" --argjson plug "$plug" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
     '{night: $night, mouse: $mouse, polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool},
       stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}, layouts: $layouts,
       monitors: $monitors, input: $input, geo: $geo, wifi: $wifi, sinks: $sinks, defaultSink: $defsink, dnsOn: $dnsOn, dnsHost: $dnsHost,
-      locState: $loc, plug: $plug, netMerge: {installed: $nmInst, running: $nmRun}}'
+      locState: $loc, appearance: $appearance, plug: $plug, netMerge: {installed: $nmInst, running: $nmRun}}'
 }
 
 case "${1:-state}" in
@@ -156,6 +157,10 @@ case "${1:-state}" in
       toggle) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
       mount|umount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
     esac ;;
+  layout)        # layout available | add <layout> | remove <layout> | next   (see layout.sh)
+    sh "$S/layout.sh" "$2" "$3" ;;
+  appearance)    # appearance get | cursors | pick desktop|terminal | set <key> <value> | reset   (see appearance.sh)
+    sh "$S/appearance.sh" "$2" "$3" "$4" ;;
   plug)          # plug set <key> <value> | test power|usb
     case "$2" in
       set)  sh "$S/plug-sound.sh" set "$3" "$4" ;;
@@ -251,5 +256,5 @@ case "${1:-state}" in
       plug-sounds) mkdir -p "$STATE/sounds"; sh "$S/run-in-terminal.sh" yazi "$STATE/sounds" ;;
       netmerge)   sh "$S/run-in-terminal.sh" bash -c "net-merge list; echo; net-merge status; echo; read -r -p 'Press Enter to close ' _" ;;
     esac ;;
-  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | location | phone | plug | netmerge | wifi | audio | open"; exit 1 ;;
+  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | location | phone | plug | appearance | netmerge | wifi | audio | open"; exit 1 ;;
 esac

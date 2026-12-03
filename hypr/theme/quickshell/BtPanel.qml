@@ -107,8 +107,7 @@ PanelWindow {
                 Item { Layout.fillWidth: true }
                 SpinIcon {
                     theme: panel.theme
-                    idleIcon: "\uf002"      // magnifier
-                    spinIcon: "\uf110"      // spinner
+                    kind: "search"          // a magnifier that turns into a spinner while scanning
                     spinning: panel.scanning
                     onClicked: panel.startScan()
                 }

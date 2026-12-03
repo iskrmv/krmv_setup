@@ -154,8 +154,7 @@ PanelWindow {
                 Item { Layout.fillWidth: true }
                 SpinIcon {
                     theme: panel.theme
-                    idleIcon: "\uf021"
-                    spinIcon: "\uf021"
+                    kind: "refresh"
                     spinning: panel.scanning
                     onClicked: panel.rescan()
                 }
@@ -201,7 +200,7 @@ PanelWindow {
                     color: ma.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 8
-                        Text { text: row.active ? "\uf00c" : "\uf1eb"; color: row.active ? panel.theme.icon : panel.theme.fg; font.family: panel.theme.font; font.pixelSize: panel.theme.size }
+                        WifiIcon { level: row.strength >= 75 ? 4 : (row.strength >= 50 ? 3 : (row.strength >= 25 ? 2 : 1)); color: row.active ? panel.theme.icon : panel.theme.fg }
                         Text { Layout.fillWidth: true; text: row.ssid; elide: Text.ElideRight; color: row.active ? panel.theme.icon : panel.theme.fg; font.family: panel.theme.font; font.pixelSize: panel.theme.size }
                         Text { visible: row.security !== "" && row.security !== "--"; text: "\uf023"; color: panel.theme.dim; font.family: panel.theme.font; font.pixelSize: panel.theme.size - 2 }
                         Text { text: row.strength + "%"; color: panel.theme.dim; font.family: panel.theme.font; font.pixelSize: panel.theme.size - 2 }

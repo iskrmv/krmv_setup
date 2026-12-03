@@ -15,6 +15,22 @@ apply() {            # apply <comma list>: save + tell Hyprland now
 }
 
 list="$(cat "$FILE")"
+
+# Without a menu (Settings > Input uses these):  layout.sh available | add <layout> | remove <layout> | next
+case "$1" in
+  available) localectl list-x11-keymap-layouts 2>/dev/null | jq -R -s -c 'split("\n") | map(select(length > 0))'; exit 0 ;;
+  add)
+    new="$2"
+    localectl list-x11-keymap-layouts 2>/dev/null | grep -Fxq "$new" || exit 1
+    case ",$list," in *",$new,"*) exit 0 ;; esac
+    apply "$list,$new"; exit 0 ;;
+  remove)
+    rest="$(printf '%s\n' "$list" | tr ',' '\n' | grep -vxF "$2" | paste -sd, -)"
+    [ -n "$rest" ] || exit 1                         # at least one layout must stay
+    apply "$rest"; exit 0 ;;
+  next) hyprctl switchxkblayout all next >/dev/null 2>&1; exit 0 ;;
+esac
+
 while :; do
   cur="$(hyprctl devices -j 2>/dev/null | jq -r '.keyboards[] | select(.main == true) | .active_keymap' 2>/dev/null | head -n1)"
   menu="Add a layout

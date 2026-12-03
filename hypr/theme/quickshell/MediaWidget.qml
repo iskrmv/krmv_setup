@@ -156,8 +156,9 @@ Item {
     }
 
     // ---- the floating popup ----
+    Reveal { id: rev; open: media.showPopup && media.active }
     PopupWindow {
-        visible: media.showPopup && media.active
+        visible: rev.alive
         anchor.item: media
         anchor.edges: Edges.Bottom
         anchor.gravity: Edges.Bottom
@@ -171,6 +172,7 @@ Item {
             color: media.theme.bg
             border.width: 1
             border.color: media.theme.muted
+            opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top
 
             HoverHandler { onHoveredChanged: media.hoverPopup = hovered }
 

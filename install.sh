@@ -96,6 +96,16 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
   # if yay cannot find a package name, it stops the whole transaction.
   say "Installing Mister Download Manager from the AUR"
   "${YAY[@]}" mister-download-manager-bin || warn "Could not install mister-download-manager-bin - later run: yay -S mister-download-manager-bin"
+  # A mouse cursor theme to choose in Settings > Appearance (Bibata: several looks and colours). Its own call, like the one above.
+  say "Installing the Bibata cursor themes from the AUR"
+  "${YAY[@]}" bibata-cursor-theme-bin || warn "Could not install bibata-cursor-theme-bin - later run: yay -S bibata-cursor-theme-bin"
+fi
+
+# More fonts to choose in Settings > Appearance (JetBrainsMono Nerd Font, the default, is installed above). Its own call: a font that is
+# missing from the repositories must not stop the rest of the install.
+if [ -z "${SKIP_PACKAGES:-}" ]; then
+  say "Installing extra Nerd Fonts (choose them in Settings > Appearance)"
+  "${PAC[@]}" ttf-firacode-nerd ttf-hack-nerd ttf-sourcecodepro-nerd || warn "Could not install the extra fonts - the default font still works"
 fi
 
 # ------------------------------------------------------------------ 1b. Arithmetic calculator
@@ -465,6 +475,11 @@ if [ -z "${SKIP_SDDM:-}" ]; then
   fi
   sudo systemctl enable sddm 2>/dev/null || warn "Could not enable sddm (another display manager may already be enabled)"
 fi
+
+# ------------------------------------------------------------------ appearance
+# The installed copies above are the defaults again: put back the font and cursor chosen in Settings > Appearance (the first
+# time this writes the defaults).
+sh "$CFG/hypr/scripts/appearance.sh" apply || warn "Could not apply the saved fonts and cursor"
 
 # ------------------------------------------------------------------ done
 say "Done"

@@ -20,10 +20,18 @@ ShellRoot {
         bright: "#c0caf5", purple: "#ad8ee6", red: "#f7768e", yellow: "#e0af68", blue: "#7aa2f7",
         dim: "#787c99",         // secondary text
         icon: "#0db9d7",        // ONE color for ALL icons (off state: muted, problem: red)
-        font: "JetBrainsMono Nerd Font", size: 14,
+        font: root.fontFamily, size: 14,
         naturalScroll: false,   // keep false: Hyprland already handles scroll direction (the sliders detect a trackpad themselves)
         trayHide: ["nm-applet", "networkmanager", "nm-tray", "blueman"]  // tray apps to hide (matched against id or title)
     })
+
+    // The desktop font: read from the Settings > Appearance choice at start, and changed live by Settings.
+    property string fontFamily: "JetBrainsMono Nerd Font"
+    Process {
+        running: true
+        command: ["sh", "-c", "sed -n 's/^font=//p' \"$HOME/.local/state/krmv-setup/appearance.conf\" 2>/dev/null | head -n1"]
+        stdout: StdioCollector { onStreamFinished: { const f = text.trim(); if (f !== "") root.fontFamily = f } }
+    }
 
     // ---- State ----
     property string openPanel: ""          // "", "wifi", "bt", "clock"
@@ -45,6 +53,9 @@ ShellRoot {
     property bool brightDirty: false
     property bool wifiOn: false
     property string netType: "none"        // "ethernet" | "wifi" | "none"
+    property int wifiSignal: 0             // signal strength of the connected Wi-Fi network, 0..100
+    // bars lit in the Wi-Fi symbol: 0 = no connection, 1 (weak) ... 4 (strong)
+    readonly property int wifiLevel: netType !== "wifi" ? 0 : (wifiSignal >= 75 ? 4 : (wifiSignal >= 50 ? 3 : (wifiSignal >= 25 ? 2 : 1)))
     property bool ethUp: false
     property string wifiName: ""
     property bool btOn: false
@@ -126,12 +137,20 @@ ShellRoot {
     function toggleMute() { if (hasAudio) sink.audio.muted = !sink.audio.muted }
     // 5% per mouse-wheel notch (120 units); a trackpad sends many small amounts, so it scrolls smoothly
     function scrollDelta(dy) { return (theme.naturalScroll ? -dy : dy) / 120 * 0.05 }
-    // Volume / brightness: wheel up OR two fingers up = more, on every device.
-    // A mouse wheel notch is always a multiple of 120 and keeps its direction. Anything else is a touchpad,
-    // which (natural scrolling) reports the opposite sign, so it is flipped: two fingers up = more.
+    // Volume / brightness: wheel up OR two fingers up = more, on every device, whatever the touchpad's own natural-scrolling
+    // setting is (Settings > Input > Touchpad). This is why the touchpad can use normal scrolling everywhere else and still
+    // keep "two fingers up = more" on these controls.
+    // A mouse wheel notch is always a multiple of 120 and keeps its direction. Anything else is a touchpad. With natural scrolling
+    // on, it reports the opposite sign, so it is flipped; with natural scrolling off the sign already means "up".
+    property bool tpNatural: true
+    Process {
+        running: true
+        command: ["sh", "-c", "sed -n 's/^tp_natural=//p' \"$HOME/.local/state/krmv-setup/input.conf\" 2>/dev/null | head -n1"]
+        stdout: StdioCollector { onStreamFinished: root.tpNatural = text.trim() !== "false" }
+    }
     function controlScrollDelta(dy, inverted) {
         const notch = Math.abs(dy) >= 120 && Math.abs(dy) % 120 === 0
-        return (notch ? dy : -dy) / 120 * 0.05
+        return (notch ? dy : (root.tpNatural ? -dy : dy)) / 120 * 0.05
     }
 
     // ---- Per-app volume mixer (opened with the small arrow in the volume popup) ----
@@ -700,6 +719,8 @@ ShellRoot {
         onCloseRequested: root.settingsOpen = false
         onWidgetToggled: (id, on) => root.setWidgetEnabled(id, on)
         onMoveWidgetsRequested: { root.settingsOpen = false; root.moveMode = true }
+        onFontChosen: family => root.fontFamily = family
+        onTouchpadNaturalChanged: on => root.tpNatural = on
     }
     IpcHandler {
         target: "settings"
@@ -818,7 +839,7 @@ ShellRoot {
     Timer { id: brightDebounce; interval: 40; onTriggered: brightProc.running = true }
     Process {
         id: wifiProc
-        command: ["sh", "-c", "nmcli radio wifi; echo --; nmcli -t -f TYPE,STATE device; echo --; nmcli -t -f active,ssid dev wifi | grep '^yes:' | head -1 | cut -d: -f2"]
+        command: ["sh", "-c", "nmcli radio wifi; echo --; nmcli -t -f TYPE,STATE device; echo --; nmcli -t -f active,signal,ssid dev wifi | grep '^yes:' | head -1"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const parts = text.split("--\n")
@@ -826,7 +847,9 @@ ShellRoot {
                 const devs = (parts[1] || "").trim().split("\n")
                 root.ethUp = devs.indexOf("ethernet:connected") >= 0
                 const wifiUp = devs.indexOf("wifi:connected") >= 0
-                root.wifiName = (parts[2] || "").trim()
+                const w = (parts[2] || "").trim().match(/^yes:(\d+):(.*)$/)          // yes:<signal>:<name>  (a colon in the name is written \:)
+                root.wifiSignal = w ? parseInt(w[1]) : 0
+                root.wifiName = w ? w[2].replace(/\\:/g, ":") : ""
                 root.netType = root.ethUp ? "ethernet" : (wifiUp ? "wifi" : "none")
             }
         }
@@ -998,7 +1021,8 @@ Right-click: add / remove layouts"
                         theme: root.theme
                         popupId: "net"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "net"
                         // ethernet / wifi / off - follows the internet status
-                        icon: root.netType === "ethernet" ? "\uDB80\uDE00" : ((root.wifiOn || root.netType === "wifi") ? "\uf1eb" : "\uDB81\uDDAA")
+                        icon: root.netType === "ethernet" ? "\uDB80\uDE00" : "\uDB81\uDDAA"
+                        wifiLevel: (root.netType !== "ethernet" && (root.wifiOn || root.netType === "wifi")) ? root.wifiLevel : -1     // the symbol shows the signal strength
                         iconColor: root.netType !== "none" ? root.theme.icon : root.theme.muted
                         tip: root.openPanel === "wifi" ? "" : (
                             root.netType === "ethernet" ? "Ethernet connected" + (root.wifiName ? "\nWi-Fi: " + root.wifiName : "")
@@ -1040,7 +1064,7 @@ Right-click: add / remove layouts"
                                 if (mouse.button === Qt.MiddleButton) modelData.secondaryActivate()
                                 else if (mouse.button === Qt.RightButton || modelData.onlyMenu) {
                                     console.log("tray menu:", modelData.id, "hasMenu =", modelData.hasMenu)
-                                    if (trayMenu.visible) trayMenu.closeMenu(); else trayMenu.openMenu()
+                                    if (trayMenu.isOpen) trayMenu.closeMenu(); else trayMenu.openMenu()
                                 } else focusProc.running = true   // jump to the app's window if it has one
                             }
                             // Left click: focus the app's window (switches to its workspace). No window? Let the app open it.

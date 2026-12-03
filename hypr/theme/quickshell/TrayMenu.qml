@@ -17,13 +17,17 @@ PopupWindow {
     implicitHeight: col.implicitHeight + 16 + 6
     color: "transparent"
 
+    Reveal { id: rev }                                   // starts small and grows; shrinks when it closes
+    visible: rev.alive
+    readonly property bool isOpen: rev.open
+
     function openMenu() {
         currentMenu = sni.menu
-        visible = true
+        rev.open = true
         closeTimer.interval = 3500   // closes itself if the mouse never enters the menu
         closeTimer.restart()
     }
-    function closeMenu() { visible = false; closeTimer.stop() }
+    function closeMenu() { rev.open = false; closeTimer.stop() }
 
     Timer { id: closeTimer; onTriggered: pop.closeMenu() }
     QsMenuOpener { id: opener; menu: pop.currentMenu }
@@ -35,6 +39,7 @@ PopupWindow {
         color: pop.theme.bg
         border.color: pop.theme.muted
         border.width: 1
+        opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top
 
         HoverHandler {
             onHoveredChanged: {

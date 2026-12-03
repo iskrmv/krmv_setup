@@ -19,7 +19,11 @@ PanelWindow {
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
     property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true }, stretch: { enabled: false, width: 1440, height: 1080 },
-                        layouts: "", dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+                        layouts: "", appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24 }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+    signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
+    signal fontChosen(string family)               // the desktop font changed: shell.qml applies it to the bar and the panels at once
+    property var cursors: []                       // installed cursor themes (loaded when the Appearance page opens)
+    property string fontMsg: ""
     property bool hasBattery: true                 // set by shell.qml: a laptop has a battery, a desktop PC does not
     property string lastState: ""                  // the last state text: the page is only redrawn when something really changed
     property string dnsBusy: ""                    // the host being switched to ("stop" = turning it off), "" = nothing going on
@@ -51,6 +55,7 @@ PanelWindow {
 
     readonly property var pages: [
         { name: "Display",  icon: "\uf108", desc: "Resolution, size of everything, rotation and stretched games." },
+        { name: "Appearance", icon: "\uf1fc", desc: "Fonts and the mouse cursor." },
         { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi networks you know, private DNS and net-merge." },
         { name: "Sound",    icon: "\uf028", desc: "Where the sound goes, plug sounds and how loud your laptop can be." },
         { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard layouts." },
@@ -71,11 +76,12 @@ PanelWindow {
     onVisibleChanged: if (visible) { refresh(); fade.restart(); pageEntered() }
     onPageChanged: { fade.restart(); flick.contentY = 0; pageEntered() }
     function pageEntered() {
-        if (page !== 1 && dnsBusy === "") dnsMsg = ""
-        if (page === 1 && wifiList.length === 0) scanWifi()
-        if (page === 5) loadCamera()
-        if (page === 6 && appRoles.length === 0) loadApps()
-        if (page === 7) loadBinds()
+        if (page !== 2 && dnsBusy === "") dnsMsg = ""
+        if (page === 1) loadCursors()
+        if (page === 2 && wifiList.length === 0) scanWifi()
+        if (page === 6) loadCamera()
+        if (page === 7 && appRoles.length === 0) loadApps()
+        if (page === 8) loadBinds()
     }
     // every page slides in a little and fades in
     ParallelAnimation {
@@ -139,6 +145,32 @@ PanelWindow {
         }
     }
     Timer { interval: 1000; running: app.dnsBusy !== ""; repeat: true; onTriggered: app.dnsSecs += 1 }
+    // Lists (fonts, keyboard layouts) are chosen in the picker inside this window: a search box and a list, names that START with
+    // the typed letters first. (rofi is only used for the launcher, the emoji picker and the shortcut list.)
+    property string pickKind: ""
+    function pickFont(kind) {
+        pickKind = kind
+        callApi(["appearance", "fonts", kind], t => {
+            const names = parse(t, [])
+            picker.open(kind === "terminal" ? "Terminal font" : "Desktop font",
+                        names.map(n => ({ label: n, value: n, family: n })),
+                        { fontPreview: true, hint: kind === "terminal" ? "Only fixed-width fonts are listed. Every name is shown in its own font." : "Every name is shown in its own font." })
+        })
+    }
+    function pickLayout() {
+        pickKind = "layout"
+        callApi(["layout", "available"], t => {
+            const names = parse(t, [])
+            picker.open("Add a keyboard layout", names.map(n => ({ label: n, value: n })), { hint: "us, ru, de, fr, uz, tr ..." })
+        })
+    }
+    function picked(value) {
+        if (pickKind === "layout") { act(["layout", "add", value]); return }
+        act(["appearance", "set", pickKind === "terminal" ? "term_font" : "font", value])
+        fontMsg = "Font changed to " + value + "."
+        if (pickKind === "desktop") fontChosen(value)
+    }
+    function loadCursors() { callApi(["appearance", "cursors"], t => { app.cursors = parse(t, []) }) }
     function parse(text, fallback) { try { return JSON.parse(text) } catch (e) { return fallback } }
 
     function loadCamera() { callApi(["camera", "state"], t => { app.camera = parse(t, app.camera) }) }
@@ -201,14 +233,14 @@ PanelWindow {
         if (args[0] === "open") closeRequested()     // menus opened from here need the keyboard, so this window gets out of the way
         queue = queue.concat([args]); if (!actProc.running) runNext() }
     function runNext() {
-        if (queue.length === 0) { refresh(); if (page === 5) loadCamera(); return }
+        if (queue.length === 0) { refresh(); if (page === 6) loadCamera(); return }
         const a = queue[0]; queue = queue.slice(1)
         actProc.command = ["sh", app.api].concat(a)
         actProc.running = true
     }
     Process { id: actProc; onExited: app.runNext() }
     Timer { interval: 4000; running: app.visible; repeat: true
-            onTriggered: { if (!actProc.running) app.refresh(); if (app.page === 5) app.loadCamera() } }
+            onTriggered: { if (!actProc.running) app.refresh(); if (app.page === 6) app.loadCamera() } }
 
     // ---- display changes: apply, then 12 seconds to keep or revert ----
     function recOf(m, mode, scale, transform) {
@@ -501,9 +533,84 @@ PanelWindow {
                     }
                 }
 
-                // =================================================== NETWORK
+                // =================================================== APPEARANCE
                 ColumnLayout {
                     visible: app.page === 1
+                    Layout.fillWidth: true; spacing: 16
+
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf031"; title: "Fonts"
+                        subtitle: "Pick from the fonts installed on this computer. Type to search: names that start with the letters come first."
+                        UiRow {
+                            theme: app.theme; title: "Desktop font"
+                            subtitle: app.st.appearance.font + "   (the bar, panels, Settings, the launcher and the lock screen)"
+                            UiButton {
+                                theme: app.theme; text: "Change"; onClicked: app.pickFont("desktop")
+                            }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Terminal font"
+                            subtitle: app.st.appearance.termFont + "   (kitty; only fixed-width fonts are listed)"
+                            UiButton {
+                                theme: app.theme; text: "Change"; onClicked: app.pickFont("terminal")
+                            }
+                        }
+                        Text {
+                            visible: app.fontMsg !== ""
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: app.fontMsg; color: app.theme.icon
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 3
+                        }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: "The small icons in the bar come from a Nerd Font. If you pick a font without them, they are taken from your other fonts; if some look wrong, pick a font whose name ends in Nerd Font."
+                            color: app.theme.dim
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 3
+                        }
+                        UiButton {
+                            theme: app.theme; text: "Back to the default fonts"
+                            onClicked: { app.act(["appearance", "reset"]); app.fontChosen("JetBrainsMono Nerd Font"); app.fontMsg = "Default fonts restored." }
+                        }
+                    }
+
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf245"; title: "Mouse cursor"
+                        subtitle: "The look and the size of the pointer."
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            Repeater {
+                                model: app.cursors
+                                delegate: UiButton {
+                                    required property var modelData
+                                    theme: app.theme; text: modelData.name
+                                    kind: app.st.appearance.cursor === modelData.id ? "primary" : "secondary"
+                                    onClicked: app.act(["appearance", "set", "cursor", modelData.id])
+                                }
+                            }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Size"
+                            UiSegment {
+                                theme: app.theme; current: app.st.appearance.cursorSize
+                                options: [ { label: "Small", value: 24 }, { label: "Medium", value: 32 }, { label: "Large", value: 48 }, { label: "Huge", value: 64 } ]
+                                onPicked: v => app.act(["appearance", "set", "cursor_size", String(v)])
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: app.cursors.length <= 2 ? "Only the built-in cursor is installed. More: yay -S bibata-cursor-theme-bin (or run the setup installer again). Apps that are already open may keep the old cursor until you restart them."
+                                                          : "Apps that are already open may keep the old cursor until you restart them."
+                            color: app.theme.dim
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 3
+                        }
+                    }
+                }
+
+                // =================================================== NETWORK
+                ColumnLayout {
+                    visible: app.page === 2
                     Layout.fillWidth: true; spacing: 16
 
                     UiCard {
@@ -691,7 +798,7 @@ PanelWindow {
 
                 // =================================================== SOUND
                 ColumnLayout {
-                    visible: app.page === 2
+                    visible: app.page === 3
                     Layout.fillWidth: true; spacing: 16
                     UiCard {
                         theme: app.theme
@@ -779,7 +886,7 @@ PanelWindow {
 
                 // =================================================== INPUT
                 ColumnLayout {
-                    visible: app.page === 3
+                    visible: app.page === 4
                     Layout.fillWidth: true; spacing: 16
                     UiCard {
                         theme: app.theme
@@ -832,7 +939,7 @@ PanelWindow {
                         icon: "\uf0c8"; title: "Touchpad"
                         UiRow {
                             theme: app.theme; title: "Natural scrolling"; subtitle: "Two fingers up moves the page up."
-                            Toggle { theme: app.theme; on: app.st.input.tpNatural; onToggled: app.act(["input", "set", "tp_natural", app.st.input.tpNatural ? "false" : "true"]) }
+                            Toggle { theme: app.theme; on: app.st.input.tpNatural; onToggled: { app.touchpadNaturalChanged(!app.st.input.tpNatural); app.act(["input", "set", "tp_natural", app.st.input.tpNatural ? "false" : "true"]) } }
                         }
                         UiRow {
                             theme: app.theme; title: "Scroll speed"
@@ -854,17 +961,33 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf11c"; title: "Keyboard layouts"
-                        subtitle: "ALT + SHIFT switches between them."
-                        UiRow {
-                            theme: app.theme; title: "Installed"; subtitle: app.st.layouts.replace(/,/g, "   \u00b7   ")
-                            UiButton { theme: app.theme; text: "Add or remove..."; onClicked: app.act(["open", "layouts"]) }
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            Repeater {
+                                model: app.st.layouts.split(",").filter(x => x !== "")
+                                delegate: UiButton {
+                                    required property var modelData
+                                    readonly property bool last: app.st.layouts.split(",").filter(x => x !== "").length <= 1
+                                    theme: app.theme; kind: "secondary"
+                                    text: modelData + (last ? "" : "   \u2715")
+                                    active: !last
+                                    onClicked: app.act(["layout", "remove", modelData])
+                                }
+                            }
+                            UiButton { theme: app.theme; kind: "primary"; text: "Add layout..."; onClicked: app.pickLayout() }
+                        }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: "Click a layout to remove it (one always stays). ALT + SHIFT switches between them."
+                            color: app.theme.dim
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
                     }
                 }
 
                 // =================================================== WIDGETS
                 ColumnLayout {
-                    visible: app.page === 4
+                    visible: app.page === 5
                     Layout.fillWidth: true; spacing: 16
                     UiCard {
                         theme: app.theme
@@ -913,7 +1036,7 @@ PanelWindow {
 
                 // =================================================== PRIVACY
                 ColumnLayout {
-                    visible: app.page === 5
+                    visible: app.page === 6
                     Layout.fillWidth: true; spacing: 16
                     UiCard {
                         theme: app.theme
@@ -989,7 +1112,7 @@ PanelWindow {
 
                 // =================================================== APPS
                 ColumnLayout {
-                    visible: app.page === 6
+                    visible: app.page === 7
                     Layout.fillWidth: true; spacing: 16
 
                     UiCard {
@@ -1096,7 +1219,7 @@ PanelWindow {
 
                 // =================================================== SHORTCUTS
                 ColumnLayout {
-                    visible: app.page === 7
+                    visible: app.page === 8
                     Layout.fillWidth: true; spacing: 16
 
                     Rectangle {
@@ -1158,7 +1281,7 @@ PanelWindow {
 
                 // =================================================== SYSTEM
                 ColumnLayout {
-                    visible: app.page === 8
+                    visible: app.page === 9
                     Layout.fillWidth: true; spacing: 16
                     UiCard {
                         theme: app.theme
@@ -1249,5 +1372,11 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    PickerDialog {
+        id: picker
+        theme: app.theme
+        onPicked: value => app.picked(value)
     }
 }

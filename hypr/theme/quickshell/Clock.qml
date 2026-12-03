@@ -51,8 +51,9 @@ Item {
 
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: clock.clicked() }
 
+    Reveal { id: rev; open: area.containsMouse && !clock.suppressPopup }
     PopupWindow {
-        visible: area.containsMouse && !clock.suppressPopup
+        visible: rev.alive
         anchor.item: clock
         anchor.edges: Edges.Bottom
         anchor.gravity: Edges.Bottom
@@ -67,6 +68,7 @@ Item {
             color: clock.theme.bg
             border.color: clock.theme.muted
             border.width: 1
+            opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top
 
             ColumnLayout {
                 id: col

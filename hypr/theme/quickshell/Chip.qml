@@ -12,6 +12,7 @@ Item {
     property string reserveLabel: "" // widest text the label can show: the chip keeps that width, so neighbours never shift
     property string tip: ""          // text shown in the floating popup on hover
     property bool ramIcon: false     // draw the RAM stick instead of a font glyph
+    property int wifiLevel: -1       // 0..4 = draw the Wi-Fi symbol with that many bars lit (signal strength); -1 = use the font glyph
     property bool slider: false      // popup shows a slider instead of the text tip
     property real sliderValue: 0     // 0..1
     property string sliderTitle: ""
@@ -74,7 +75,12 @@ Item {
         spacing: 6
         anchors.verticalCenter: parent.verticalCenter
         RamIcon { visible: chip.ramIcon; color: chip.iconColor }
-        Text { visible: !chip.ramIcon; text: chip.icon; color: chip.iconColor; font.family: chip.theme.font; font.pixelSize: chip.theme.size + 2 }
+        Item {                                            // same height as the text icons, so the Wi-Fi symbol sits on the same line
+            visible: chip.wifiLevel >= 0
+            width: wifiSym.implicitWidth; height: chip.theme.size + 6
+            WifiIcon { id: wifiSym; anchors.centerIn: parent; level: chip.wifiLevel; color: chip.iconColor }
+        }
+        Text { visible: !chip.ramIcon && chip.wifiLevel < 0; text: chip.icon; color: chip.iconColor; font.family: chip.theme.font; font.pixelSize: chip.theme.size + 2 }
         TextMetrics { id: reserveMetrics; text: chip.reserveLabel; font.family: chip.theme.font; font.pixelSize: chip.theme.size }
         Text {
             visible: chip.label !== ""; text: chip.label; color: chip.theme.fg
@@ -93,8 +99,9 @@ Item {
         onWheel: wheel => chip.scrolled(wheel.angleDelta.y, wheel.inverted)
     }
 
+    Reveal { id: rev; open: chip.showPopup }          // the popup starts small and grows, and shrinks when it closes
     PopupWindow {
-        visible: chip.showPopup
+        visible: rev.alive
         anchor.item: chip
         anchor.edges: Edges.Bottom
         anchor.gravity: Edges.Bottom
@@ -106,6 +113,7 @@ Item {
             id: box
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 6 }
             height: chip.boxH
+            opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top
             clip: true
             color: chip.theme.bg
             border.color: chip.theme.muted
