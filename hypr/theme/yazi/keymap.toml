@@ -1,0 +1,12 @@
+# yazi keys (linked to ~/.config/yazi/keymap.toml by install.sh).
+#
+# Clipboard: the plugin XYenon/clipboard.yazi (installed by install.sh with `ya pkg add XYenon/clipboard`) also puts what you
+# copy (y) or cut (x) in yazi on the SYSTEM clipboard, as files, so you can paste them into any other app (a browser upload,
+# a chat, another file manager). Ctrl + V pastes the files that are on the system clipboard into the folder you are in.
+# yazi's own paste (p) keeps working for what you yanked inside yazi. Needs wl-clipboard (installed by install.sh).
+[mgr]
+prepend_keymap = [
+	{ on = "y",     run = [ "yank",       "plugin clipboard -- --action=copy" ],  desc = "Copy the selected files (also to the system clipboard)" },
+	{ on = "x",     run = [ "yank --cut", "plugin clipboard -- --action=copy" ],  desc = "Cut the selected files (also to the system clipboard)" },
+	{ on = "<C-v>", run = [ "plugin clipboard -- --action=paste" ],                desc = "Paste the files from the system clipboard here" },
+]

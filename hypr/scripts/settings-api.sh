@@ -20,6 +20,7 @@ state() {
   # never touch ~/Phone here (this runs every 4 s and would queue up with yazi on the slow phone connection)
   pm_mounted=false; [ "$(sh "$S/phone-mount.sh" mountednow 2>/dev/null)" = yes ] && pm_mounted=true
   pm_tool=false; command -v jmtpfs >/dev/null 2>&1 && pm_tool=true
+  pm_dir="$(sh "$S/phone-mount.sh" dirnow 2>/dev/null)"; [ -n "$pm_dir" ] || pm_dir="$HOME/Phone"
   aget() { v="$(sed -n "s/^$1=//p" "$STATE/animations.conf" 2>/dev/null | head -n1)"; echo "${v:-$2}"; }
   anim="$(aget preset sharp)"; awin="$(aget window auto)"; aws="$(aget workspace auto)"
   [ "$(sget enabled)" = 1 ] && st_on=true || st_on=false
@@ -71,12 +72,12 @@ state() {
   nm_inst=false; command -v net-merge >/dev/null 2>&1 && nm_inst=true
   nm_run=false; pgrep -x net-merge >/dev/null 2>&1 && nm_run=true
 
-  jq -n -c --argjson night "$night" --argjson mouse "$mouse" --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "$anim" --arg awin "$awin" --arg aws "$aws" --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" \
+  jq -n -c --argjson night "$night" --argjson mouse "$mouse" --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "$anim" --arg awin "$awin" --arg aws "$aws" --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" --arg pmDir "$pm_dir" \
     --argjson stOn "$st_on" --arg stW "$sw" --arg stH "$sh_" --arg stM "$st_method" --argjson input "$input" --arg layouts "$layouts" \
     --argjson monitors "$monitors" --argjson geo "$geo" --argjson wifi "$wifi" \
     --argjson sinks "$sinks" --arg defsink "$defsink" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" \
     --arg loc "$loc" --argjson appearance "$appearance" --argjson plug "$plug" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
-    '{night: $night, mouse: $mouse, polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool},
+    '{night: $night, mouse: $mouse, polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool, dir: $pmDir},
       stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}, layouts: $layouts,
       monitors: $monitors, input: $input, geo: $geo, wifi: $wifi, sinks: $sinks, defaultSink: $defsink, dnsOn: $dnsOn, dnsHost: $dnsHost,
       locState: $loc, appearance: $appearance, plug: $plug, netMerge: {installed: $nmInst, running: $nmRun}}'
@@ -156,6 +157,7 @@ case "${1:-state}" in
     case "$2" in
       toggle) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
       mount|umount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
+      setdir) sh "$S/phone-mount.sh" setdir "$3" >/dev/null 2>&1 & ;;                 # asks for the password once for /home/Phone
     esac ;;
   layout)        # layout available | add <layout> | remove <layout> | next   (see layout.sh)
     sh "$S/layout.sh" "$2" "$3" ;;
@@ -251,7 +253,7 @@ case "${1:-state}" in
       shortcuts)  sh "$S/settings.sh" shortcuts ;;
       wifi-new)   sh "$S/network.sh" connect ;;
       layouts)    sh "$S/layout.sh" ;;
-      phone)      sh "$S/run-in-terminal.sh" yazi "$HOME/Phone" ;;
+      phone)      sh "$S/run-in-terminal.sh" yazi "$(sh "$S/phone-mount.sh" dirnow)" ;;
       cleanup)    sh "$S/run-in-terminal.sh" bash -c "sh $S/cleanup.sh; echo; read -r -p 'Press Enter to close ' _" ;;
       plug-sounds) mkdir -p "$STATE/sounds"; sh "$S/run-in-terminal.sh" yazi "$STATE/sounds" ;;
       netmerge)   sh "$S/run-in-terminal.sh" bash -c "net-merge list; echo; net-merge status; echo; read -r -p 'Press Enter to close ' _" ;;

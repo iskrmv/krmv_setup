@@ -101,6 +101,19 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
   "${YAY[@]}" bibata-cursor-theme-bin || warn "Could not install bibata-cursor-theme-bin - later run: yay -S bibata-cursor-theme-bin"
 fi
 
+# Media and documents: mpv (video / music) with its MPRIS plugin, so the bar's media widget and the media keys can see and control
+# what mpv plays, and zathura (PDF reader). Their own call: a missing package must not stop the rest of the install.
+if [ -z "${SKIP_PACKAGES:-}" ]; then
+  say "Installing mpv, the mpv MPRIS plugin and the PDF reader"
+  "${PAC[@]}" mpv mpv-mpris zathura zathura-pdf-mupdf || warn "Could not install every media package - the rest of the setup still works"
+  # mpv loads plugins from /etc/mpv/scripts and ~/.config/mpv/scripts: if this package put its plugin somewhere else, link it
+  mpris_so="$(pacman -Ql mpv-mpris 2>/dev/null | awk '/mpris\.so$/ { print $2; exit }')"
+  case "$mpris_so" in
+    ''|/etc/mpv/scripts/*) ;;
+    *) mkdir -p "$HOME/.config/mpv/scripts"; ln -sf "$mpris_so" "$HOME/.config/mpv/scripts/mpris.so" ;;
+  esac
+fi
+
 # More fonts to choose in Settings > Appearance (JetBrainsMono Nerd Font, the default, is installed above). Its own call: a font that is
 # missing from the repositories must not stop the rest of the install.
 if [ -z "${SKIP_PACKAGES:-}" ]; then
@@ -269,6 +282,7 @@ link_cfg "$CFG/hypr/theme/rofi/config.rasi"        "$CFG/rofi/config.rasi"
 link_cfg "$CFG/hypr/theme/hyprlock/hyprlock.conf"  "$CFG/hypr/hyprlock.conf"
 link_cfg "$CFG/hypr/theme/fastfetch/config.jsonc"  "$CFG/fastfetch/config.jsonc"
 link_cfg "$CFG/hypr/theme/yazi/yazi.toml"          "$CFG/yazi/yazi.toml"
+link_cfg "$CFG/hypr/theme/yazi/keymap.toml"        "$CFG/yazi/keymap.toml"
 
 # yazi: the ~/Phone rules (see yazi.toml). The mime-ext plugin gives files a type from their name, so they can be opened without
 # yazi reading them over the slow phone connection; the right key name depends on the installed yazi version.
@@ -475,6 +489,17 @@ if [ -z "${SKIP_SDDM:-}" ]; then
   fi
   sudo systemctl enable sddm 2>/dev/null || warn "Could not enable sddm (another display manager may already be enabled)"
 fi
+
+# ------------------------------------------------------------------ yazi clipboard plugin, default apps
+# clipboard.yazi: what you copy in yazi also goes to the system clipboard (keys are in yazi/keymap.toml). It is installed with yazi's
+# own package manager (it needs git and the internet); it is under the AGPL-3.0 licence, so it is not copied into this repository.
+if command -v ya >/dev/null 2>&1; then
+  if grep -q 'XYenon/clipboard' "$CFG/yazi/package.toml" 2>/dev/null; then ya pkg install >/dev/null 2>&1 || true
+  else ya pkg add XYenon/clipboard || warn "Could not install the yazi clipboard plugin - later run: ya pkg add XYenon/clipboard"; fi
+fi
+# Default apps for kinds of files that have none yet: text in Neovim (opened in the terminal), video / music in mpv, images in
+# swayimg, PDFs in zathura. What you chose yourself in Settings > Apps is never changed.
+sh "$CFG/hypr/scripts/settings.sh" apps-init || true
 
 # ------------------------------------------------------------------ appearance
 # The installed copies above are the defaults again: put back the font and cursor chosen in Settings > Appearance (the first

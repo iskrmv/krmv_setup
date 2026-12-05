@@ -18,7 +18,8 @@ Item {
     // The player to show: one that is playing, else a paused one, else the first one
     readonly property var player: pickPlayer()
     function pickPlayer() {
-        const ps = Mpris.players.values
+        // (playerctld is only a proxy that repeats another player: skipped, or the same player would be there twice)
+        const ps = Mpris.players.values.filter(p => p.dbusName.indexOf("playerctld") < 0)
         let paused = null
         for (let i = 0; i < ps.length; i++) {
             if (ps[i].isPlaying) return ps[i]
@@ -26,7 +27,9 @@ Item {
         }
         return paused !== null ? paused : (ps.length > 0 ? ps[0] : null)
     }
-    readonly property bool active: player !== null && player.trackTitle !== ""
+    // Many sites (and mpv with a bare file name) play without a title: show the name of the player then, so they are not missed.
+    readonly property string title: player === null ? "" : (player.trackTitle !== "" ? player.trackTitle : (player.isPlaying ? (player.identity !== "" ? player.identity : "Playing") : ""))
+    readonly property bool active: player !== null && title !== ""
     readonly property bool canSeekNow: active && player.canSeek && player.positionSupported && player.length > 0
     readonly property real fraction: canSeekNow ? Math.max(0, Math.min(1, player.position / player.length)) : 0
 
@@ -138,7 +141,7 @@ Item {
             id: title
             anchors.verticalCenter: parent.verticalCenter
             maxWidth: Math.min(280, Math.max(80, media.maxWidth - buttons.width - timeText.width - 2 * row.spacing))   // stops growing at 280 px
-            text: media.active ? media.player.trackTitle + (media.player.trackArtist !== "" ? "  -  " + media.player.trackArtist : "") : ""
+            text: media.active ? media.title + (media.player.trackArtist !== "" ? "  -  " + media.player.trackArtist : "") : ""
             color: media.theme.fg
             fontFamily: media.theme.font
             pixelSize: media.theme.size
@@ -201,7 +204,7 @@ Item {
                         MarqueeText {
                             Layout.fillWidth: true
                             maxWidth: 400
-                            text: media.active ? media.player.trackTitle : ""
+                            text: media.active ? media.title : ""
                             color: media.theme.fg; bold: true
                             fontFamily: media.theme.font; pixelSize: media.theme.size + 1
                         }

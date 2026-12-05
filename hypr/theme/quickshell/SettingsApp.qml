@@ -18,7 +18,7 @@ PanelWindow {
 
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
-    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true }, stretch: { enabled: false, width: 1440, height: 1080 },
+    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true, dir: "~/Phone" }, stretch: { enabled: false, width: 1440, height: 1080 },
                         layouts: "", appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24 }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
     signal fontChosen(string family)               // the desktop font changed: shell.qml applies it to the bar and the panels at once
@@ -1337,15 +1337,25 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf10b"; title: "Phone"
-                        subtitle: "Plug the phone in, unlock it and choose File transfer: its files appear in the folder ~/Phone, ready for yazi. USB sticks are not touched."
+                        subtitle: "Plug the phone in, unlock it and choose File transfer: its files appear in the folder " + app.st.phone.dir + ", ready for yazi. USB sticks are not touched."
                         UiRow {
                             theme: app.theme; title: "Mount phones automatically"
                             subtitle: app.st.phone.tool ? "Switch it off if you never want a phone mounted by itself." : "jmtpfs is missing: run the setup installer again."
                             Toggle { theme: app.theme; on: app.st.phone.auto; onToggled: app.act(["phone", "toggle"]) }
                         }
                         UiRow {
+                            theme: app.theme; title: "Folder"
+                            subtitle: app.st.phone.dir === "/home/Phone" ? "/home/Phone: made once with your password. It stays as an empty folder when no phone is connected."
+                                                                         : "~/Phone: inside your home folder, removed again when the phone is gone."
+                            UiSegment {
+                                theme: app.theme; current: app.st.phone.dir === "/home/Phone" ? "system" : "home"
+                                options: [ { label: "~/Phone", value: "home" }, { label: "/home/Phone", value: "system" } ]
+                                onPicked: v => app.act(["phone", "setdir", v])
+                            }
+                        }
+                        UiRow {
                             theme: app.theme; title: app.st.phone.mounted ? "A phone is mounted" : "No phone mounted"
-                            subtitle: app.st.phone.mounted ? "~/Phone" : "Connect it, unlock it and choose File transfer, or press Mount now."
+                            subtitle: app.st.phone.mounted ? app.st.phone.dir : "Connect it, unlock it and choose File transfer, or press Mount now."
                             UiButton { theme: app.theme; text: "Mount now"; visible: !app.st.phone.mounted; onClicked: app.act(["phone", "mount"]) }
                             UiButton { theme: app.theme; text: "Open in yazi"; visible: app.st.phone.mounted; kind: "primary"; onClicked: app.act(["open", "phone"]) }
                             UiButton { theme: app.theme; text: "Unmount"; kind: app.st.phone.mounted ? "danger" : "secondary"; active: app.st.phone.mounted; onClicked: app.act(["phone", "umount"]) }

@@ -25,9 +25,9 @@ role_mimes() {
   case "$1" in
     browser) echo "x-scheme-handler/http x-scheme-handler/https text/html" ;;
     files)   echo "inode/directory" ;;
-    editor)  echo "text/plain text/markdown text/x-python text/x-shellscript" ;;
-    video)   echo "video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime" ;;
-    audio)   echo "audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4" ;;
+    editor)  echo "text/plain text/markdown text/x-python text/x-shellscript application/x-shellscript text/x-csrc text/x-chdr text/x-c++src text/x-java text/x-lua text/x-rust text/x-go text/css text/csv text/x-log text/x-toml text/yaml application/json application/toml application/x-yaml application/xml" ;;
+    video)   echo "video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime video/mpeg video/ogg video/x-flv video/3gpp video/x-ms-wmv" ;;
+    audio)   echo "audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4 audio/x-flac audio/opus audio/aac audio/x-opus+ogg audio/x-m4a audio/wav audio/x-ms-wma audio/x-vorbis+ogg" ;;
     image)   echo "image/png image/jpeg image/gif image/webp image/svg+xml" ;;
     pdf)     echo "application/pdf" ;;
   esac
@@ -66,11 +66,37 @@ set_pref() {       # set_pref KEY value: writes to apps.conf
   printf '%s=%s\n' "$1" "$2" >> "$STATE/apps.conf.tmp"
   mv "$STATE/apps.conf.tmp" "$STATE/apps.conf"
 }
+# xdg-open cannot start a terminal program (Neovim, ranger ...): it runs it without a terminal and nothing happens. For such an app
+# (Terminal=true in its .desktop file) this makes a small launcher that opens it in your terminal, and returns the launcher's name.
+wrap_terminal_app() {    # wrap_terminal_app <file.desktop> -> the file name to use as the default
+  src=""
+  for d in $APP_DIRS; do [ -f "$d/$1" ] && { src="$d/$1"; break; }; done
+  if [ -z "$src" ] || ! grep -q '^Terminal=true' "$src"; then echo "$1"; return; fi
+  base="$(basename "$1" .desktop)"
+  out="$HOME/.local/share/applications/krmv-term-$base.desktop"
+  exec_line="$(grep -m1 '^Exec=' "$src" | cut -d= -f2- | sed 's/ *%[fFuUdDnNickvm]//g')"
+  name="$(grep -m1 '^Name=' "$src" | cut -d= -f2-)"
+  mimes="$(grep -m1 '^MimeType=' "$src" | cut -d= -f2-)"
+  mkdir -p "$(dirname "$out")"
+  printf '[Desktop Entry]\nType=Application\nName=%s (in the terminal)\nExec=sh %s/.config/hypr/scripts/run-in-terminal.sh %s %%F\nTerminal=false\nNoDisplay=true\nMimeType=%s\n' \
+    "$name" "$HOME" "$exec_line" "$mimes" > "$out"
+  echo "krmv-term-$base.desktop"
+}
 set_default() {    # set_default <role> <file.desktop>
   case "$1" in
     browser) xdg-settings set default-web-browser "$2" 2>/dev/null || for m in $(role_mimes browser); do xdg-mime default "$2" "$m"; done ;;
-    *) for m in $(role_mimes "$1"); do xdg-mime default "$2" "$m"; done ;;
+    *) f="$(wrap_terminal_app "$2")"; for m in $(role_mimes "$1"); do xdg-mime default "$f" "$m"; done ;;
   esac
+}
+# Defaults for kinds of files that have none yet (install.sh runs this; what you chose yourself is never changed).
+apps_init() {
+  for pair in "editor nvim.desktop" "video mpv.desktop" "audio mpv.desktop" "image swayimg.desktop" "pdf org.pwmt.zathura.desktop"; do
+    role="${pair% *}"; file="${pair#* }"
+    [ -z "$(xdg-mime query default "$(first_mime "$role")" 2>/dev/null)" ] || continue
+    for d in $APP_DIRS; do
+      [ -f "$d/$file" ] && { set_default "$role" "$file"; break; }
+    done
+  done
 }
 choose_app() {     # choose_app <role>
   role="$1"
@@ -393,7 +419,8 @@ case "${1:-}" in
   mime-candidates)
     candidates "$2" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {name: .[0], file: .[1]})'
     exit 0 ;;
-  mime-set)     xdg-mime default "$3" "$2" && echo ok; exit 0 ;;
+  mime-set)     xdg-mime default "$(wrap_terminal_app "$3")" "$2" && echo ok; exit 0 ;;
+  apps-init)    apps_init; exit 0 ;;
 
   binds-json)   # id, keys, description, changed-by-you
     effective_binds | jq -R -s -c --rawfile ov "${USER_OV:-/dev/null}" \

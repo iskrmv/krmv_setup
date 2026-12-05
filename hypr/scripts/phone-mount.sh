@@ -12,7 +12,8 @@
 # The phone is mounted with jmtpfs (package jmtpfs) in ~/Phone; there is one folder per storage inside it.
 # Log: ~/.local/state/krmv-setup/phone-mount.log
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
-MP="$HOME/Phone"
+# Where the phone appears: ~/Phone (default) or /home/Phone (chosen in Settings > System > Phone, saved in phone-dir)
+MP="$(cat "${KRMV_STATE:-$HOME/.local/state/krmv-setup}/phone-dir" 2>/dev/null)"; MP="${MP:-$HOME/Phone}"
 FLAG="$STATE/phone-automount-off"
 USBSYS="${KRMV_USB_SYS:-/sys/bus/usb/devices}"
 LOG="$STATE/phone-mount.log"
@@ -70,7 +71,8 @@ gen()  { cat "$GENF" 2>/dev/null || echo 0; }
 bump() { echo $(( $(gen) + 1 )) > "$GENF"; }        # counts "a USB device was pulled out": a mount that finishes after it is undone
 
 # the ~/Phone folder exists only while a phone is mounted: when nothing is mounted any more, the empty folder goes away
-drop_dir() { mounted || rmdir "$MP" 2>/dev/null; return 0; }
+# (a folder directly under /home belongs to root's directory: it cannot be removed, so it stays as an empty folder)
+drop_dir() { mounted || { [ -w "$(dirname "$MP")" ] && rmdir "$MP" 2>/dev/null; }; return 0; }
 
 do_umount() {
   had_adb=0; adb_iface && had_adb=1
@@ -227,10 +229,22 @@ diagnose() {
 case "${1:-status}" in
   watch)  watch ;;
   mount)  do_mount ;;
-  umount|unmount) if mounted; then do_umount; mounted && note "Could not unmount: a program is using ~/Phone. Close it and try again." || note "Phone unmounted. You can unplug it."; else note "No phone is mounted."; fi ;;
+  umount|unmount) if mounted; then do_umount; mounted && note "Could not unmount: a program is using $MP. Close it and try again." || note "Phone unmounted. You can unplug it."; else note "No phone is mounted."; fi ;;
   toggle) if [ -e "$FLAG" ]; then rm -f "$FLAG"; note "Phones will be mounted automatically."; else : > "$FLAG"; note "Automatic phone mounting is OFF."; fi ;;
   status) if [ -e "$FLAG" ]; then echo off; else echo on; fi ;;
   mountednow) if healthy; then echo yes; else echo no; fi ;;
+  dirnow) echo "$MP" ;;
+  setdir)     # setdir home | system : the phone appears in ~/Phone (home) or in /home/Phone (system, made once with your password)
+    case "$2" in system) new=/home/Phone ;; *) new="$HOME/Phone" ;; esac
+    [ "$new" = "$MP" ] && exit 0
+    if [ "$new" = /home/Phone ] && [ ! -d "$new" ]; then
+      pkexec install -d -o "$(id -u)" -g "$(id -g)" -m 755 /home/Phone || { note "Could not create /home/Phone."; exit 1; }
+    fi
+    mounted && do_umount                                       # first unmount from the old place
+    if [ "$new" = "$HOME/Phone" ]; then rm -f "$STATE/phone-dir"; else echo "$new" > "$STATE/phone-dir"; fi
+    pkill -f "phone-mount.sh watch" 2>/dev/null                # the watcher reads the folder when it starts
+    ( setsid sh "$0" watch >/dev/null 2>&1 & )
+    note "The phone will appear in $new."; exit 0 ;;
   diagnose) diagnose ;;
-  *) echo "Usage: $0 [watch|mount|umount|toggle|status|diagnose]"; exit 1 ;;
+  *) echo "Usage: $0 [watch|mount|umount|toggle|status|diagnose|dirnow|setdir home|system]"; exit 1 ;;
 esac

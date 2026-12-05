@@ -1,4 +1,8 @@
 -- ~/.config/hypr/conf/env.lua
+-- Neovim is the default editor (yazi, git, sudoedit ... use these)
+hl.env("EDITOR", "nvim")
+hl.env("VISUAL", "nvim")
+
 -- The cursor theme and size come from SUPER + I > Appearance (saved in ~/.local/state/krmv-setup/appearance.conf)
 local home = os.getenv("HOME") or ""
 local cursor_theme, cursor_size = nil, "24"

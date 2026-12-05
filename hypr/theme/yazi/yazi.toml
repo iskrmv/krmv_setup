@@ -15,6 +15,29 @@ image_delay = 0
 image_filter = "lanczos3"
 image_quality = 75
 
+# ---- Opening files (Enter in yazi). Each kind of file has an opener that really works from yazi: text in Neovim (yazi waits
+# for it, it runs in the same terminal), video and music in mpv, images in swayimg, PDFs in zathura. The first one in "use" is
+# what Enter runs; the others are in the Open menu (the O key). Everything else goes to xdg-open (the defaults in Settings > Apps).
+[opener]
+nvim  = [ { run = 'nvim %s',                        desc = "Neovim",                block = true,  for = "unix" } ]
+mpv   = [ { run = 'mpv --force-window=yes %s',      desc = "mpv (video / music)",   orphan = true, for = "unix" } ]
+image = [ { run = 'swayimg %s',                     desc = "Image viewer",          orphan = true, for = "unix" } ]
+pdf   = [ { run = 'zathura %s',                     desc = "PDF reader (zathura)",  orphan = true, for = "unix" } ]
+
+[open]
+prepend_rules = [
+	{ mime = "text/*",                  use = [ "nvim", "open" ] },
+	{ mime = "application/json",        use = [ "nvim", "open" ] },
+	{ mime = "application/x-shellscript", use = [ "nvim", "open" ] },
+	{ mime = "application/toml",        use = [ "nvim", "open" ] },
+	{ mime = "application/xml",         use = [ "nvim", "open" ] },
+	{ mime = "inode/x-empty",           use = [ "nvim", "open" ] },
+	{ mime = "video/*",                 use = [ "mpv", "open" ] },
+	{ mime = "audio/*",                 use = [ "mpv", "open" ] },
+	{ mime = "image/*",                 use = [ "image", "open" ] },
+	{ mime = "application/pdf",         use = [ "pdf", "open" ] },
+]
+
 # ---- Phone (MTP) folder: ~/Phone is a slow connection that answers ONE request at a time. Left alone, yazi reads every file it
 # lists (file type, preview, thumbnail), so a folder with GBs of zips or videos never stops "loading". These rules make yazi only
 # LIST anything under a folder named Phone: no file is read until you open, copy or move it.
