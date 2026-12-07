@@ -233,6 +233,7 @@ case "${1:-status}" in
   toggle) if [ -e "$FLAG" ]; then rm -f "$FLAG"; note "Phones will be mounted automatically."; else : > "$FLAG"; note "Automatic phone mounting is OFF."; fi ;;
   status) if [ -e "$FLAG" ]; then echo off; else echo on; fi ;;
   mountednow) if healthy; then echo yes; else echo no; fi ;;
+  state)  a=on; [ -e "$FLAG" ] && a=off; h=no; healthy && h=yes; echo "$a $h $MP" ;;          # for Settings: <auto> <mounted> <folder> in one call
   dirnow) echo "$MP" ;;
   setdir)     # setdir home | system : the phone appears in ~/Phone (home) or in /home/Phone (system, made once with your password)
     case "$2" in system) new=/home/Phone ;; *) new="$HOME/Phone" ;; esac

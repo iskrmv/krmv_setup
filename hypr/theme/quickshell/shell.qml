@@ -1022,8 +1022,10 @@ Right-click: add / remove layouts"
                         popupId: "net"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "net"
                         // ethernet / wifi / off - follows the internet status
                         icon: root.netType === "ethernet" ? "\uDB80\uDE00" : "\uDB81\uDDAA"
-                        wifiLevel: (root.netType !== "ethernet" && (root.wifiOn || root.netType === "wifi")) ? root.wifiLevel : -1     // the symbol shows the signal strength
-                        iconColor: root.netType !== "none" ? root.theme.icon : root.theme.muted
+                        // the Wi-Fi symbol shows the signal strength; with Wi-Fi off it is shown dimmed with a slash (and in a readable colour)
+                        wifiLevel: root.netType === "ethernet" ? -1 : ((root.wifiOn || root.netType === "wifi") ? root.wifiLevel : 0)
+                        wifiOff: root.netType !== "ethernet" && !root.wifiOn && root.netType !== "wifi"
+                        iconColor: root.netType !== "none" ? root.theme.icon : root.theme.fg
                         tip: root.openPanel === "wifi" ? "" : (
                             root.netType === "ethernet" ? "Ethernet connected" + (root.wifiName ? "\nWi-Fi: " + root.wifiName : "")
                             : root.netType === "wifi" ? root.wifiName
@@ -1044,8 +1046,8 @@ Right-click: add / remove layouts"
                         theme: root.theme
                         popupId: "batt"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "batt"
                         visible: root.hasBatt
-                        icon: root.battCharging ? "\uf0e7" : (root.battPct > 75 ? "\uf240" : root.battPct > 50 ? "\uf241" : root.battPct > 25 ? "\uf242" : root.battPct > 10 ? "\uf243" : "\uf244")
-                        iconColor: (!root.battCharging && root.battPct <= 15) ? root.theme.red : root.theme.icon
+                        batteryLevel: Math.round(root.battPct); batteryCharging: root.battCharging       // a drawn battery with the charge in it
+                        iconColor: root.theme.icon
                         label: Math.round(root.battPct) + "%"
                         tip: root.batTip
                     }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Backend of the Settings app (theme/quickshell/SettingsApp.qml). The app only draws; this script reads and changes things.
-#   settings-api.sh state                 print everything the app shows, as one JSON object
+#   settings-api.sh state [page]          print what the app shows (for that page only; everything without a page), as one JSON object
 #   settings-api.sh <action> [arguments]  do one thing (toggle-night, toggle-mouse, polkit, stretch, dns, display, geo,
 #                                         location, phone, plug, layout, appearance, netmerge, wifi, audio, open); the app asks for the state again afterwards
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
@@ -11,80 +11,116 @@ mkdir -p "$STATE"
 sget() { sed -n "s/^$1=//p" "$STATE/stretch.conf" 2>/dev/null | head -n1; }
 sput() { touch "$STATE/stretch.conf"; if grep -q "^$1=" "$STATE/stretch.conf"; then sed -i "s|^$1=.*|$1=$2|" "$STATE/stretch.conf"; else echo "$1=$2" >> "$STATE/stretch.conf"; fi; }
 
+# Reads a key=value file ONCE into variables (prefix + key): no sed / grep process per key.
+loadconf() {         # loadconf <file> <prefix>
+  [ -r "$1" ] || return 0
+  # shellcheck disable=SC2034
+  while IFS='=' read -r k v; do                      # (v is used by the eval below)
+    case "$k" in ''|*[!a-z_]*) continue ;; esac
+    eval "$2$k=\$v"
+  done < "$1"
+}
+
+# state [page]: what the Settings app shows. The app asks every few seconds, and only for the page that is open (0 Display,
+# 1 Appearance, 2 Network, 3 Sound, 4 Input, 6 Privacy, 9 System; the other pages have nothing to poll). Without a page everything is
+# returned. Asking for everything every time started about a hundred programs per refresh, which made the window stutter.
 state() {
-  night=false; case "$(sh "$S/nightmode.sh" status 2>/dev/null)" in *[Oo][Nn]*|*true*|*active*) night=true ;; esac
-  [ "$(sh "$S/mouse.sh" status 2>/dev/null)" = ON ] && mouse=true || mouse=false
-  [ -e "$STATE/polkit-stock" ] && classic=true || classic=false
-  [ -e "$STATE/battery-warn-off" ] && bwarn=false || bwarn=true
-  pm_auto=false; [ "$(sh "$S/phone-mount.sh" status 2>/dev/null)" = on ] && pm_auto=true
-  # never touch ~/Phone here (this runs every 4 s and would queue up with yazi on the slow phone connection)
-  pm_mounted=false; [ "$(sh "$S/phone-mount.sh" mountednow 2>/dev/null)" = yes ] && pm_mounted=true
-  pm_tool=false; command -v jmtpfs >/dev/null 2>&1 && pm_tool=true
-  pm_dir="$(sh "$S/phone-mount.sh" dirnow 2>/dev/null)"; [ -n "$pm_dir" ] || pm_dir="$HOME/Phone"
-  aget() { v="$(sed -n "s/^$1=//p" "$STATE/animations.conf" 2>/dev/null | head -n1)"; echo "${v:-$2}"; }
-  anim="$(aget preset sharp)"; awin="$(aget window auto)"; aws="$(aget workspace auto)"
-  [ "$(sget enabled)" = 1 ] && st_on=true || st_on=false
-  sw="$(sget width)"; sh_="$(sget height)"; [ -n "$sw" ] || { sw=1440; sh_=1080; }
-  st_method="$(sget method)"; [ -n "$st_method" ] || st_method=wayland
-  iget() { v="$(sed -n "s/^$1=//p" "$STATE/input.conf" 2>/dev/null | head -n1)"; echo "${v:-$2}"; }
-  input="$(jq -n -c --arg ms "$(iget mouse_sens 0)" --arg ma "$(iget mouse_accel adaptive)" --arg mn "$(iget mouse_natural false)" \
-      --arg msc "$(iget mouse_scroll 1)" --arg lh "$(iget left_handed false)" --arg tn "$(iget tp_natural true)" \
-      --arg tt "$(iget tp_tap true)" --arg td "$(iget tp_dwt true)" --arg ts "$(iget tp_scroll 0.5)" \
-      '{mouseSens: ($ms | tonumber), mouseAccel: $ma, mouseNatural: ($mn == "true"), mouseScroll: ($msc | tonumber), leftHanded: ($lh == "true"),
-        tpNatural: ($tn == "true"), tpTap: ($tt == "true"), tpDwt: ($td == "true"), tpScroll: ($ts | tonumber)}')"
-  layouts="$(cat "$STATE/layouts" 2>/dev/null)"; [ -n "$layouts" ] || layouts="us,ru"
+  page="${1:-all}"
+  out='{}'
+  add()  { out="$(printf '%s' "$out" | jq -c --argjson p "$1" '. + $p')"; }
+  want() { [ "$page" = all ] || [ "$page" = "$1" ]; }
 
-  monitors="$(hyprctl monitors -j 2>/dev/null | jq -c '[.[] | {name, make, model, width, height, x, y, transform,
-      rate: (.refreshRate * 100 | round / 100), scale: (.scale * 100 | round / 100),
-      modes: ([.availableModes[] | sub("Hz$"; "")] | reduce .[] as $m ([]; if index($m) then . else . + [$m] end))}]' 2>/dev/null)"
-  [ -n "$monitors" ] || monitors='[]'
-
-  geo="$(sh "$S/settings.sh" geo-list 2>/dev/null | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {app: .[0], allowed: (.[1] == "true")})' 2>/dev/null)"
-  [ -n "$geo" ] || geo='[]'
-
-  active="$(nmcli -t -f UUID connection show --active 2>/dev/null)"
-  wifi="$(nmcli -t -f UUID,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,NAME connection show 2>/dev/null | while IFS=: read -r uuid type auto prio name; do
-      case "$type" in *wireless*|*wifi*) ;; *) continue ;; esac
-      name="$(printf '%s' "$name" | sed 's/\\:/:/g')"
-      on=0; printf '%s\n' "$active" | grep -qx "$uuid" && on=1
-      printf '%s\t%s\t%s\t%s\t%s\n' "$uuid" "$auto" "$prio" "$on" "$name"
-    done | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {uuid: .[0], auto: (.[1] == "yes"), prio: (.[2] | tonumber? // 0), active: (.[3] == "1"), name: .[4]})' 2>/dev/null)"
-  [ -n "$wifi" ] || wifi='[]'
-
-  sinks="$(pactl --format=json list sinks 2>/dev/null | jq -c '[.[] | {name, desc: .description}]' 2>/dev/null)"
-  [ -n "$sinks" ] || sinks='[]'
-  defsink="$(pactl get-default-sink 2>/dev/null)"
-  # DNS: read the drop-in file the `dns` command writes (instant); `dns status` is slow and was run on every refresh
-  dns_on=false; dns_host=""
-  if [ -r /etc/systemd/resolved.conf.d/90-dns-switch.conf ]; then
-    dns_on=true
-    dns_host="$(sed -n 's/^DNS=//p' /etc/systemd/resolved.conf.d/90-dns-switch.conf | head -n1 | tr ' ' '\n' | sed -n 's/^[^#]*#//p' | head -n1)"
-    [ "$dns_host" = dns.adguard.com ] && dns_host=dns.adguard-dns.com
+  if want 0; then                                                      # ---- Display
+    night=false; case "$(sh "$S/nightmode.sh" status 2>/dev/null)" in *[Oo][Nn]*|*true*|*active*) night=true ;; esac
+    sc_enabled=; sc_width=; sc_height=; sc_method=; loadconf "$STATE/stretch.conf" sc_
+    [ "$sc_enabled" = 1 ] && st_on=true || st_on=false
+    sw="$sc_width"; sh_="$sc_height"; [ -n "$sw" ] || { sw=1440; sh_=1080; }
+    st_method="${sc_method:-wayland}"
+    monitors="$(hyprctl monitors -j 2>/dev/null | jq -c '[.[] | {name, make, model, width, height, x, y, transform,
+        rate: (.refreshRate * 100 | round / 100), scale: (.scale * 100 | round / 100),
+        modes: ([.availableModes[] | sub("Hz$"; "")] | reduce .[] as $m ([]; if index($m) then . else . + [$m] end))}]' 2>/dev/null)"
+    [ -n "$monitors" ] || monitors='[]'
+    add "$(jq -n -c --argjson night "$night" --argjson stOn "$st_on" --arg stW "$sw" --arg stH "$sh_" --arg stM "$st_method" --argjson monitors "$monitors" \
+      '{night: $night, monitors: $monitors, stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}}')"
   fi
-  # location service (GeoClue): on | off (masked) | missing
-  loc=on
-  case "$(systemctl is-enabled geoclue.service 2>&1)" in
-    *masked*) loc=off ;;
-    *"No such file"*|*"not-found"*|*"does not exist"*) loc=missing ;;
-  esac
-  plug="$(sh "$S/plug-sound.sh" json 2>/dev/null)"; [ -n "$plug" ] || plug='{"enabled":true,"power":true,"usb":true,"style":"classic","volume":70,"themeOk":true,"customOk":false}'
-  appearance="$(sh "$S/appearance.sh" get 2>/dev/null)"; [ -n "$appearance" ] || appearance='{"font":"JetBrainsMono Nerd Font","termFont":"JetBrainsMono Nerd Font","cursor":"default","cursorSize":24}'
-  nm_inst=false; command -v net-merge >/dev/null 2>&1 && nm_inst=true
-  nm_run=false; pgrep -x net-merge >/dev/null 2>&1 && nm_run=true
 
-  jq -n -c --argjson night "$night" --argjson mouse "$mouse" --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "$anim" --arg awin "$awin" --arg aws "$aws" --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" --arg pmDir "$pm_dir" \
-    --argjson stOn "$st_on" --arg stW "$sw" --arg stH "$sh_" --arg stM "$st_method" --argjson input "$input" --arg layouts "$layouts" \
-    --argjson monitors "$monitors" --argjson geo "$geo" --argjson wifi "$wifi" \
-    --argjson sinks "$sinks" --arg defsink "$defsink" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" \
-    --arg loc "$loc" --argjson appearance "$appearance" --argjson plug "$plug" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
-    '{night: $night, mouse: $mouse, polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool, dir: $pmDir},
-      stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}, layouts: $layouts,
-      monitors: $monitors, input: $input, geo: $geo, wifi: $wifi, sinks: $sinks, defaultSink: $defsink, dnsOn: $dnsOn, dnsHost: $dnsHost,
-      locState: $loc, appearance: $appearance, plug: $plug, netMerge: {installed: $nmInst, running: $nmRun}}'
+  if want 1; then                                                      # ---- Appearance
+    appearance="$(sh "$S/appearance.sh" get 2>/dev/null)"; [ -n "$appearance" ] || appearance='{"font":"JetBrainsMono Nerd Font","termFont":"JetBrainsMono Nerd Font","cursor":"default","cursorSize":24}'
+    add "$(jq -n -c --argjson a "$appearance" '{appearance: $a}')"
+  fi
+
+  if want 2; then                                                      # ---- Network
+    active="$(nmcli -t -f UUID connection show --active 2>/dev/null)"
+    # one awk instead of a few programs per saved network (the name can contain a colon: nmcli writes it as \:)
+    wifi="$(nmcli -t -f UUID,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,NAME connection show 2>/dev/null | awk -F: -v act="$active" '
+        BEGIN { n = split(act, a, "\n"); for (i = 1; i <= n; i++) on[a[i]] = 1 }
+        $2 ~ /wireless|wifi/ { name = $5; for (i = 6; i <= NF; i++) name = name ":" $i; gsub(/\\:/, ":", name)
+          printf "%s\t%s\t%s\t%d\t%s\n", $1, $3, $4, ($1 in on) ? 1 : 0, name }' |
+      jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {uuid: .[0], auto: (.[1] == "yes"), prio: (.[2] | tonumber? // 0), active: (.[3] == "1"), name: .[4]})' 2>/dev/null)"
+    [ -n "$wifi" ] || wifi='[]'
+    # DNS: read the drop-in file the `dns` command writes (instant); `dns status` is slow
+    dns_on=false; dns_host=""
+    if [ -r /etc/systemd/resolved.conf.d/90-dns-switch.conf ]; then
+      dns_on=true
+      dns_host="$(sed -n 's/^DNS=//p' /etc/systemd/resolved.conf.d/90-dns-switch.conf | head -n1 | tr ' ' '\n' | sed -n 's/^[^#]*#//p' | head -n1)"
+      [ "$dns_host" = dns.adguard.com ] && dns_host=dns.adguard-dns.com
+    fi
+    nm_inst=false; command -v net-merge >/dev/null 2>&1 && nm_inst=true
+    nm_run=false; pgrep -x net-merge >/dev/null 2>&1 && nm_run=true
+    add "$(jq -n -c --argjson wifi "$wifi" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
+      '{wifi: $wifi, dnsOn: $dnsOn, dnsHost: $dnsHost, netMerge: {installed: $nmInst, running: $nmRun}}')"
+  fi
+
+  if want 3; then                                                      # ---- Sound
+    sinks="$(pactl --format=json list sinks 2>/dev/null | jq -c '[.[] | {name, desc: .description}]' 2>/dev/null)"; [ -n "$sinks" ] || sinks='[]'
+    defsink="$(pactl get-default-sink 2>/dev/null)"
+    plug="$(sh "$S/plug-sound.sh" json 2>/dev/null)"; [ -n "$plug" ] || plug='{"enabled":true,"power":true,"usb":true,"style":"classic","volume":70,"themeOk":true,"customOk":false}'
+    add "$(jq -n -c --argjson sinks "$sinks" --arg defsink "$defsink" --argjson plug "$plug" '{sinks: $sinks, defaultSink: $defsink, plug: $plug}')"
+  fi
+
+  if want 4; then                                                      # ---- Input
+    [ "$(sh "$S/mouse.sh" status 2>/dev/null)" = ON ] && mouse=true || mouse=false
+    in_mouse_sens=; in_mouse_accel=; in_mouse_natural=; in_mouse_scroll=; in_left_handed=; in_tp_natural=; in_tp_tap=; in_tp_dwt=; in_tp_scroll=
+    loadconf "$STATE/input.conf" in_
+    input="$(jq -n -c --arg ms "${in_mouse_sens:-0}" --arg ma "${in_mouse_accel:-adaptive}" --arg mn "${in_mouse_natural:-false}" \
+        --arg msc "${in_mouse_scroll:-1}" --arg lh "${in_left_handed:-false}" --arg tn "${in_tp_natural:-true}" \
+        --arg tt "${in_tp_tap:-true}" --arg td "${in_tp_dwt:-true}" --arg ts "${in_tp_scroll:-0.5}" \
+        '{mouseSens: ($ms | tonumber), mouseAccel: $ma, mouseNatural: ($mn == "true"), mouseScroll: ($msc | tonumber), leftHanded: ($lh == "true"),
+          tpNatural: ($tn == "true"), tpTap: ($tt == "true"), tpDwt: ($td == "true"), tpScroll: ($ts | tonumber)}')"
+    layouts="$(cat "$STATE/layouts" 2>/dev/null)"; [ -n "$layouts" ] || layouts="us,ru"
+    add "$(jq -n -c --argjson mouse "$mouse" --argjson input "$input" --arg layouts "$layouts" '{mouse: $mouse, input: $input, layouts: $layouts}')"
+  fi
+
+  if want 6; then                                                      # ---- Privacy
+    geo="$(sh "$S/settings.sh" geo-list 2>/dev/null | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {app: .[0], allowed: (.[1] == "true")})' 2>/dev/null)"
+    [ -n "$geo" ] || geo='[]'
+    loc=on                                                             # location service (GeoClue): on | off (masked) | missing
+    case "$(systemctl is-enabled geoclue.service 2>&1)" in
+      *masked*) loc=off ;;
+      *"No such file"*|*"not-found"*|*"does not exist"*) loc=missing ;;
+    esac
+    add "$(jq -n -c --argjson geo "$geo" --arg loc "$loc" '{geo: $geo, locState: $loc}')"
+  fi
+
+  if want 9; then                                                      # ---- System
+    [ -e "$STATE/polkit-stock" ] && classic=true || classic=false
+    [ -e "$STATE/battery-warn-off" ] && bwarn=false || bwarn=true
+    an_preset=; an_window=; an_workspace=; loadconf "$STATE/animations.conf" an_
+    ps="$(sh "$S/phone-mount.sh" state 2>/dev/null)"                    # one call: <auto on|off> <mounted yes|no> <folder>
+    pm_auto=false; [ "${ps%% *}" = on ] && pm_auto=true
+    rest="${ps#* }"; pm_mounted=false; [ "${rest%% *}" = yes ] && pm_mounted=true
+    pm_dir="${rest#* }"; [ -n "$pm_dir" ] && [ "$pm_dir" != "$rest" ] || pm_dir="$HOME/Phone"
+    pm_tool=false; command -v jmtpfs >/dev/null 2>&1 && pm_tool=true
+    add "$(jq -n -c --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "${an_preset:-sharp}" --arg awin "${an_window:-auto}" --arg aws "${an_workspace:-auto}" \
+      --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" --arg pmDir "$pm_dir" \
+      '{polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool, dir: $pmDir}}')"
+  fi
+
+  printf '%s\n' "$out"
 }
 
 case "${1:-state}" in
-  state)         state ;;
+  state)         state "$2" ;;
   input)         # input set <key> <value>
     [ "$2" = set ] || exit 1
     key="$3"; val="$4"
@@ -119,7 +155,12 @@ case "${1:-state}" in
   battery-warn)  # battery-warn toggle | test
     case "$2" in
       toggle) if [ -e "$STATE/battery-warn-off" ]; then rm -f "$STATE/battery-warn-off"; else : > "$STATE/battery-warn-off"; fi ;;
-      test)   notify-send -u normal -i battery-caution "Battery low (test)" "This is how the 20% warning looks." ;;
+      test)   # the three warnings, one after the other, exactly as the real ones look (20 %, 10 %, 5 %)
+        ( notify-send -u normal   -i battery-caution "Battery low"          "20% left. Plug in the charger soon."
+          sleep 2
+          notify-send -u critical -i battery-low     "Battery very low"     "10% left. Plug in the charger now."
+          sleep 2
+          notify-send -u critical -i battery-empty   "Battery almost empty" "5% left. The laptop will turn off soon: save your work and plug in." ) >/dev/null 2>&1 & ;;
     esac ;;
   toggle-night)  sh "$S/nightmode.sh" toggle >/dev/null 2>&1 ;;
   toggle-mouse)  sh "$S/mouse.sh" toggle >/dev/null 2>&1 ;;
@@ -185,7 +226,7 @@ case "${1:-state}" in
   display)       sh "$S/display.sh" "$2" "$3" ;;
   geo)           sh "$S/settings.sh" geo-set "$2" "$3" ;;
   apps)          case "$2" in list) sh "$S/settings.sh" apps-json ;; set) sh "$S/settings.sh" app-set "$3" "$4" ;; esac ;;
-  mime)          case "$2" in list) sh "$S/settings.sh" mimes-json ;; candidates) sh "$S/settings.sh" mime-candidates "$3" ;; set) sh "$S/settings.sh" mime-set "$3" "$4" ;; esac ;;
+  mime)          case "$2" in list) sh "$S/settings.sh" mimes-json ;; find) sh "$S/settings.sh" mime-find "$3" ;; candidates) sh "$S/settings.sh" mime-candidates "$3" ;; set) sh "$S/settings.sh" mime-set "$3" "$4" ;; esac ;;
   binds)         case "$2" in list) sh "$S/settings.sh" binds-json ;; fixed) sh "$S/settings.sh" binds-fixed ;; set) sh "$S/settings.sh" bind-set "$3" "$4" ;; reset) sh "$S/settings.sh" binds-reset ;; esac ;;
   camera)        # camera state | block | unblock | portal <app> yes|no
     case "$2" in

@@ -43,11 +43,7 @@ PanelWindow {
     property string joinMsg: ""
     property bool joining: false
     property var appRoles: []
-    property string openRole: ""
     property var mimes: []
-    property bool mimesLoading: false
-    property string openMime: ""
-    property var mimeCands: []
     property var binds: []
     property var fixedBinds: []
     property string captureId: ""                  // the shortcut that is waiting for new keys
@@ -76,6 +72,7 @@ PanelWindow {
     onVisibleChanged: if (visible) { refresh(); fade.restart(); pageEntered() }
     onPageChanged: { fade.restart(); flick.contentY = 0; pageEntered() }
     function pageEntered() {
+        refresh()
         if (page !== 2 && dnsBusy === "") dnsMsg = ""
         if (page === 1) loadCursors()
         if (page === 2 && wifiList.length === 0) scanWifi()
@@ -91,14 +88,24 @@ PanelWindow {
     }
 
     // ---- talking to the backend ----
-    function refresh() { if (!stateProc.running) stateProc.running = true }
+    // The state is asked for the open page only (the Widgets, Apps and Shortcuts pages have nothing to poll): reading everything
+    // every few seconds started about a hundred programs and made the window stutter. The answer is merged into what is known.
+    function refresh() {
+        if (stateProc.running || page === 5 || page === 7 || page === 8) return
+        stateProc.askedPage = page
+        stateProc.command = ["sh", app.api, "state", String(page)]
+        stateProc.running = true
+    }
     Process {
         id: stateProc
-        command: ["sh", app.api, "state"]
+        property int askedPage: 0
+        command: ["sh", app.api, "state", "0"]
+        onExited: if (stateProc.askedPage !== app.page) app.refresh()         // the page changed while it was reading
         stdout: StdioCollector {
             onStreamFinished: {
-                if (text === app.lastState) return
-                try { app.st = JSON.parse(text); app.lastState = text } catch (e) { console.warn("Settings state: " + e) }
+                const key = stateProc.askedPage + ":" + text
+                if (key === app.lastState) return                              // nothing changed: nothing to redraw
+                try { app.st = Object.assign({}, app.st, JSON.parse(text)); app.lastState = key } catch (e) { console.warn("Settings state: " + e) }
             }
         }
     }
@@ -166,6 +173,8 @@ PanelWindow {
     }
     function picked(value) {
         if (pickKind === "layout") { act(["layout", "add", value]); return }
+        if (pickKind.indexOf("role:") === 0) { act(["apps", "set", pickKind.substring(5), value]); reloadApps.restart(); return }
+        if (pickKind.indexOf("mime:") === 0) { act(["mime", "set", pickKind.substring(5), value]); mimeRefresh.restart(); return }
         act(["appearance", "set", pickKind === "terminal" ? "term_font" : "font", value])
         fontMsg = "Font changed to " + value + "."
         if (pickKind === "desktop") fontChosen(value)
@@ -185,7 +194,27 @@ PanelWindow {
         })
     }
     function loadApps() { callApi(["apps", "list"], t => { app.appRoles = parse(t, []) }) }
-    function loadMimes() { mimesLoading = true; callApi(["mime", "list"], t => { app.mimes = parse(t, []); app.mimesLoading = false }) }
+    // File types: the search asks the backend (by extension or by name: docx, pdf, image/png); the results are listed below the box
+    property var mimeResults: []
+    function searchMimes(text) {
+        if (text.trim() === "") { mimeResults = []; return }
+        callApi(["mime", "find", text.trim()], t => { app.mimeResults = parse(t, []) })
+    }
+    function appItems(cands) {                      // the apps that say they can open it first, then every other app
+        return cands.map(c => ({ label: c.name + (c.other ? "   (other app)" : ""), value: c.file }))
+    }
+    function pickApp(role) {
+        pickKind = "role:" + role.id
+        picker.open("Default for: " + role.label, appItems(role.candidates),
+                    { hint: "Apps that can open this kind of file are first. \"(other app)\" ones do not list it, but you can still choose them." })
+    }
+    function pickMime(mime) {
+        pickKind = "mime:" + mime
+        callApi(["mime", "candidates", mime], t => {
+            picker.open("Default for: " + mime, appItems(parse(t, [])),
+                        { hint: "Apps that can open this kind of file are first. \"(other app)\" ones do not list it, but you can still choose them." })
+        })
+    }
     function loadBinds() {
         callApi(["binds", "list"], t => { app.binds = parse(t, []) })
         callApi(["binds", "fixed"], t => { app.fixedBinds = parse(t, []) })
@@ -1118,7 +1147,7 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf00a"; title: "Default apps"
-                        subtitle: "Click Change, then pick the app that should open it. The change is saved at once."
+                        subtitle: "Click Change, then pick the app. Type to search; apps that can open it are listed first, and every other app can be chosen too. Saved at once."
                         Text {
                             visible: app.appRoles.length === 0
                             text: "Loading..."; color: app.theme.dim
@@ -1126,36 +1155,11 @@ PanelWindow {
                         }
                         Repeater {
                             model: app.appRoles
-                            delegate: ColumnLayout {
+                            delegate: UiRow {
                                 id: role
                                 required property var modelData
-                                Layout.fillWidth: true; spacing: 8
-                                UiRow {
-                                    theme: app.theme; title: role.modelData.label; subtitle: role.modelData.current
-                                    UiButton {
-                                        theme: app.theme; kind: app.openRole === role.modelData.id ? "primary" : "secondary"
-                                        text: app.openRole === role.modelData.id ? "Close" : "Change"
-                                        onClicked: app.openRole = (app.openRole === role.modelData.id ? "" : role.modelData.id)
-                                    }
-                                }
-                                Flow {
-                                    visible: app.openRole === role.modelData.id
-                                    Layout.fillWidth: true; spacing: 6
-                                    Repeater {
-                                        model: role.modelData.candidates
-                                        delegate: UiButton {
-                                            required property var modelData
-                                            theme: app.theme; text: modelData.name
-                                            kind: modelData.name === role.modelData.current || modelData.file === role.modelData.current ? "primary" : "secondary"
-                                            onClicked: { app.act(["apps", "set", role.modelData.id, modelData.file]); reloadApps.restart() }
-                                        }
-                                    }
-                                    Text {
-                                        visible: role.modelData.candidates.length === 0
-                                        text: "No installed app can do this."; color: app.theme.dim
-                                        font.family: app.theme.font; font.pixelSize: app.theme.size - 2
-                                    }
-                                }
+                                theme: app.theme; title: role.modelData.label; subtitle: role.modelData.current
+                                UiButton { theme: app.theme; text: "Change"; onClicked: app.pickApp(role.modelData) }
                             }
                         }
                         Timer { id: reloadApps; interval: 900; onTriggered: app.loadApps() }
@@ -1164,55 +1168,27 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf15b"; title: "By file type"
-                        subtitle: "For exact control: pick the app for one kind of file, for example image/png or application/pdf."
-                        UiButton {
-                            visible: app.mimes.length === 0
-                            theme: app.theme; text: app.mimesLoading ? "Loading file types..." : "Show file types"; active: !app.mimesLoading
-                            onClicked: app.loadMimes()
+                        subtitle: "For one exact kind of file: type its ending (docx, xlsx, mkv, png) or a name (pdf, image/png), then pick the app."
+                        UiInput {
+                            id: mimeFilter; theme: app.theme; Layout.fillWidth: true
+                            placeholder: "Search, e.g. docx, xlsx, pdf, mkv, png"
+                            onTextChanged: mimeDebounce.restart()
                         }
-                        UiInput { id: mimeFilter; visible: app.mimes.length > 0; theme: app.theme; placeholder: "Search, e.g. png, pdf, video, text"; Layout.fillWidth: true }
+                        Timer { id: mimeDebounce; interval: 300; onTriggered: app.searchMimes(mimeFilter.text) }
+                        Timer { id: mimeRefresh; interval: 900; onTriggered: app.searchMimes(mimeFilter.text) }
                         Repeater {
-                            model: app.mimes.filter(m => mimeFilter.text.trim() === "" ? false : m.mime.toLowerCase().indexOf(mimeFilter.text.trim().toLowerCase()) >= 0).slice(0, 8)
-                            delegate: ColumnLayout {
+                            model: app.mimeResults
+                            delegate: UiRow {
                                 id: mrow
                                 required property var modelData
-                                Layout.fillWidth: true; spacing: 8
-                                UiRow {
-                                    theme: app.theme; title: mrow.modelData.mime; subtitle: mrow.modelData.current !== "" ? mrow.modelData.current : "not set"
-                                    UiButton {
-                                        theme: app.theme; text: app.openMime === mrow.modelData.mime ? "Close" : "Change"
-                                        onClicked: {
-                                            if (app.openMime === mrow.modelData.mime) { app.openMime = ""; return }
-                                            app.openMime = mrow.modelData.mime; app.mimeCands = []
-                                            app.callApi(["mime", "candidates", mrow.modelData.mime], t => { app.mimeCands = app.parse(t, []) })
-                                        }
-                                    }
-                                }
-                                Flow {
-                                    visible: app.openMime === mrow.modelData.mime
-                                    Layout.fillWidth: true; spacing: 6
-                                    Repeater {
-                                        model: app.mimeCands
-                                        delegate: UiButton {
-                                            required property var modelData
-                                            theme: app.theme; text: modelData.name
-                                            kind: modelData.name === mrow.modelData.current ? "primary" : "secondary"
-                                            onClicked: {
-                                                app.act(["mime", "set", mrow.modelData.mime, modelData.file])
-                                                const list = app.mimes.slice()
-                                                for (const m of list) if (m.mime === mrow.modelData.mime) m.current = modelData.name
-                                                app.mimes = list
-                                                app.openMime = ""
-                                            }
-                                        }
-                                    }
-                                    Text {
-                                        visible: app.mimeCands.length === 0
-                                        text: "Looking for apps..."; color: app.theme.dim
-                                        font.family: app.theme.font; font.pixelSize: app.theme.size - 2
-                                    }
-                                }
+                                theme: app.theme; title: mrow.modelData.mime; subtitle: mrow.modelData.current !== "" ? mrow.modelData.current : "not set"
+                                UiButton { theme: app.theme; text: "Change"; onClicked: app.pickMime(mrow.modelData.mime) }
                             }
+                        }
+                        Text {
+                            visible: mimeFilter.text.trim() !== "" && app.mimeResults.length === 0
+                            text: "No file type matches."; color: app.theme.dim
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 2
                         }
                     }
                 }
@@ -1371,7 +1347,7 @@ PanelWindow {
                             subtitle: "A notification at 20%, 10% and 5% while the laptop runs on battery."
                             Toggle { theme: app.theme; on: app.st.batteryWarn; onToggled: app.act(["battery-warn", "toggle"]) }
                         }
-                        UiButton { theme: app.theme; text: "Show me a test warning"; onClicked: app.act(["battery-warn", "test"]) }
+                        UiButton { theme: app.theme; text: "Show me the three warnings (20%, 10%, 5%)"; onClicked: app.act(["battery-warn", "test"]) }
                     }
                     UiCard {
                         theme: app.theme

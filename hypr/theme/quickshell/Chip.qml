@@ -12,6 +12,9 @@ Item {
     property string reserveLabel: "" // widest text the label can show: the chip keeps that width, so neighbours never shift
     property string tip: ""          // text shown in the floating popup on hover
     property bool ramIcon: false     // draw the RAM stick instead of a font glyph
+    property int batteryLevel: -1    // 0..100 = draw the battery symbol with that charge; -1 = use the font glyph
+    property bool batteryCharging: false
+    property bool wifiOff: false     // Wi-Fi switched off: the symbol gets a slash
     property int wifiLevel: -1       // 0..4 = draw the Wi-Fi symbol with that many bars lit (signal strength); -1 = use the font glyph
     property bool slider: false      // popup shows a slider instead of the text tip
     property real sliderValue: 0     // 0..1
@@ -75,12 +78,21 @@ Item {
         spacing: 6
         anchors.verticalCenter: parent.verticalCenter
         RamIcon { visible: chip.ramIcon; color: chip.iconColor }
+        Item {                                            // the battery symbol (low: amber, very low: red; a bolt while charging)
+            visible: chip.batteryLevel >= 0
+            width: 24; height: chip.theme.size + 6
+            BatteryIcon {
+                anchors.centerIn: parent; width: 22; height: 12
+                level: chip.batteryLevel; charging: chip.batteryCharging
+                color: chip.iconColor; red: chip.theme.red; boltColor: chip.theme.bg
+            }
+        }
         Item {                                            // same height as the text icons, so the Wi-Fi symbol sits on the same line
             visible: chip.wifiLevel >= 0
             width: wifiSym.implicitWidth; height: chip.theme.size + 6
-            WifiIcon { id: wifiSym; anchors.centerIn: parent; level: chip.wifiLevel; color: chip.iconColor }
+            WifiIcon { id: wifiSym; anchors.centerIn: parent; level: chip.wifiLevel; off: chip.wifiOff; color: chip.iconColor; cutColor: chip.theme.bg }
         }
-        Text { visible: !chip.ramIcon && chip.wifiLevel < 0; text: chip.icon; color: chip.iconColor; font.family: chip.theme.font; font.pixelSize: chip.theme.size + 2 }
+        Text { visible: !chip.ramIcon && chip.wifiLevel < 0 && chip.batteryLevel < 0; text: chip.icon; color: chip.iconColor; font.family: chip.theme.font; font.pixelSize: chip.theme.size + 2 }
         TextMetrics { id: reserveMetrics; text: chip.reserveLabel; font.family: chip.theme.font; font.pixelSize: chip.theme.size }
         Text {
             visible: chip.label !== ""; text: chip.label; color: chip.theme.fg

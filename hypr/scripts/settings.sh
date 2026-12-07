@@ -19,17 +19,23 @@ role_label() {
     browser) echo "Web browser" ;; files) echo "File manager" ;; terminal) echo "Terminal" ;;
     editor) echo "Text editor" ;; video) echo "Video player" ;; audio) echo "Music player" ;;
     image) echo "Image viewer" ;; pdf) echo "PDF reader" ;;
+    documents) echo "Documents (Word, ODT)" ;; sheets) echo "Spreadsheets (Excel, ODS)" ;;
+    slides) echo "Presentations (PowerPoint, ODP)" ;; archive) echo "Archives (zip, tar, 7z)" ;;
   esac
 }
 role_mimes() {
   case "$1" in
     browser) echo "x-scheme-handler/http x-scheme-handler/https text/html" ;;
     files)   echo "inode/directory" ;;
-    editor)  echo "text/plain text/markdown text/x-python text/x-shellscript application/x-shellscript text/x-csrc text/x-chdr text/x-c++src text/x-java text/x-lua text/x-rust text/x-go text/css text/csv text/x-log text/x-toml text/yaml application/json application/toml application/x-yaml application/xml" ;;
+    editor)  echo "text/plain text/markdown text/x-python text/x-shellscript application/x-shellscript text/x-csrc text/x-chdr text/x-c++src text/x-java text/x-lua text/x-rust text/x-go text/css text/x-log text/x-toml text/yaml application/json application/toml application/x-yaml application/xml" ;;
     video)   echo "video/mp4 video/x-matroska video/webm video/x-msvideo video/quicktime video/mpeg video/ogg video/x-flv video/3gpp video/x-ms-wmv" ;;
     audio)   echo "audio/mpeg audio/flac audio/ogg audio/x-wav audio/mp4 audio/x-flac audio/opus audio/aac audio/x-opus+ogg audio/x-m4a audio/wav audio/x-ms-wma audio/x-vorbis+ogg" ;;
     image)   echo "image/png image/jpeg image/gif image/webp image/svg+xml" ;;
     pdf)     echo "application/pdf" ;;
+    documents) echo "application/vnd.openxmlformats-officedocument.wordprocessingml.document application/msword application/vnd.oasis.opendocument.text application/rtf application/vnd.ms-word.document.macroenabled.12" ;;
+    sheets)  echo "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.ms-excel application/vnd.oasis.opendocument.spreadsheet text/csv" ;;
+    slides)  echo "application/vnd.openxmlformats-officedocument.presentationml.presentation application/vnd.ms-powerpoint application/vnd.oasis.opendocument.presentation" ;;
+    archive) echo "application/zip application/x-tar application/x-compressed-tar application/x-7z-compressed application/vnd.rar application/gzip application/x-xz-compressed-tar application/x-bzip-compressed-tar" ;;
   esac
 }
 first_mime() { role_mimes "$1" | cut -d' ' -f1; }
@@ -147,6 +153,59 @@ all_mimes() {         # every MIME type advertised by an installed, visible app
       awk -F= '/^MimeType=/ { n = split($2, a, ";"); for (i = 1; i <= n; i++) if (a[i] != "") print a[i] }' "$f"
     done
   done | sort -u
+}
+
+# One pass over every visible .desktop file: file<TAB>name<TAB>mimes<TAB>categories (the first copy of a file name wins, so ~/.local
+# overrides /usr/share). Far cheaper than starting grep and awk for every file.
+app_index() {
+  for d in $APP_DIRS; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*.desktop; do [ -f "$f" ] && printf '%s\n' "$f"; done
+  done | xargs -r awk -F= '
+    function flush() {
+      if (file != "" && !(file in seen)) { seen[file] = 1; if (!hide && type == "Application") printf "%s\t%s\t%s\t%s\n", file, name, mimes, cats }
+    }
+    FNR == 1 { flush(); file = FILENAME; sub(/.*\//, "", file); name = ""; mimes = ""; cats = ""; hide = 0; type = ""; inentry = 0 }
+    /^\[Desktop Entry\]/ { inentry = 1; next }
+    /^\[/ { inentry = 0; next }
+    inentry && /^Name=/ && name == "" { name = substr($0, 6) }
+    inentry && /^MimeType=/ { mimes = substr($0, 10) }
+    inentry && /^Categories=/ { cats = substr($0, 12) }
+    inentry && /^(NoDisplay|Hidden)=true/ { hide = 1 }
+    inentry && /^Type=/ { type = substr($0, 6) }
+    END { flush() }'
+}
+
+# pick_apps "<mime> <mime> ..." yes|no   (yes = it is the web browser role)  ->  JSON [{name, file, other}]
+# The apps that say they can open one of these types come first (the one that covers most types first); then EVERY other app, marked
+# "other", so an app whose .desktop file does not list the type can still be chosen. Web browsers are left out unless this is the
+# browser role: they list dozens of types and used to bury the real apps (and were the only ones offered).
+pick_apps() {
+  app_index | awk -F'\t' -v want="$1" -v isbr="$2" '
+    BEGIN { n = split(want, w, " ") }
+    {
+      browser = ($4 ~ /(^|;)WebBrowser(;|$)/)
+      if (browser && isbr != "yes") next
+      c = 0; m = ";" $3 ";"
+      for (i = 1; i <= n; i++) if (index(m, ";" w[i] ";") > 0) c++
+      printf "%d\t%s\t%s\n", c, $2, $1
+    }' | sort -t "$TAB" -k1,1nr -k2,2f |
+    jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {name: .[1], file: .[2], other: (.[0] == "0")})'
+}
+
+# mime_find <text>: file types that match the text: by extension (docx -> the Word type) or by name (pdf, image/png) -> JSON
+mime_find() {
+  q="$(printf '%s' "$1" | tr 'A-Z' 'a-z' | sed 's/^[*.]*//; s/ //g')"
+  [ -n "$q" ] || { echo '[]'; return; }
+  {
+    awk -F: -v q="$q" '$1 !~ /^#/ { g = tolower($3); sub(/^\*\./, "", g); if (g == q) print $2 }' "${MIME_DIR:-/usr/share/mime}"/globs2 2>/dev/null
+    { all_mimes; cat "${MIME_DIR:-/usr/share/mime}"/types 2>/dev/null; } | grep -i -F -- "$q"
+  } | awk '!s[$0]++' | head -20 |
+  while IFS= read -r m; do
+    cur="$(xdg-mime query default "$m" 2>/dev/null)"
+    [ -n "$cur" ] && cur="$(desktop_name "$cur")"
+    printf '%s\t%s\n' "$m" "$cur"
+  done | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {mime: .[0], current: (.[1] // "")})'
 }
 
 mime_menu() {         # precise mode: choose the default app for one exact file type
@@ -389,21 +448,19 @@ case "${1:-}" in
   geo-list)   geo_rows; exit 0 ;;
   geo-set)    geo_set "$2" "$3"; exit 0 ;;
 
-  apps-json)    # the simple roles, each with its current app and the apps that could take over
-    for r in browser files terminal editor video audio image pdf; do
+  apps-json)    # the roles, each with its current app and the apps that could take over (the best first, then every other app)
+    for r in browser files terminal editor documents sheets slides pdf video audio image archive; do
+      cur="$(current_app "$r")"
       if [ "$r" = terminal ]; then
-        cur="$(current_app terminal)"
-        cands=""
-        for tm in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do
-          command -v "$tm" >/dev/null 2>&1 && cands="$cands$tm$TAB$tm
-"
-        done
+        cands="$(for tm in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do
+                   command -v "$tm" >/dev/null 2>&1 && printf '%s\t%s\n' "$tm" "$tm"
+                 done | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {name: .[0], file: .[1], other: false})')"
       else
-        cur="$(current_app "$r")"
-        cands="$(candidates "$(first_mime "$r")")"
+        isbr=no; [ "$r" = browser ] && isbr=yes
+        cands="$(pick_apps "$(role_mimes "$r")" "$isbr")"
       fi
-      printf '%s' "$cands" | jq -R -s -c --arg id "$r" --arg label "$(role_label "$r")" --arg cur "$cur" \
-        '{id: $id, label: $label, current: $cur, candidates: (split("\n") | map(select(length > 0) | split("\t") | {name: .[0], file: .[1]}))}'
+      [ -n "$cands" ] || cands='[]'
+      jq -n -c --arg id "$r" --arg label "$(role_label "$r")" --arg cur "$cur" --argjson cands "$cands" '{id: $id, label: $label, current: $cur, candidates: $cands}'
     done | jq -s -c '.'
     exit 0 ;;
   app-set)      # app-set <role> <file.desktop | terminal name>
@@ -417,8 +474,10 @@ case "${1:-}" in
     done | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {mime: .[0], current: (.[1] // "")})'
     exit 0 ;;
   mime-candidates)
-    candidates "$2" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {name: .[0], file: .[1]})'
+    isbr=no; case "$2" in x-scheme-handler/*|text/html|application/xhtml+xml) isbr=yes ;; esac
+    pick_apps "$2" "$isbr"
     exit 0 ;;
+  mime-find)    mime_find "$2"; exit 0 ;;
   mime-set)     xdg-mime default "$(wrap_terminal_app "$3")" "$2" && echo ok; exit 0 ;;
   apps-init)    apps_init; exit 0 ;;
 

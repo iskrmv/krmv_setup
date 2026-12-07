@@ -27,6 +27,16 @@ Rectangle {
         // check = true: an icon the theme does not have gives "" instead of the pink/black "missing" checkerboard
         return Quickshell.iconPath(a, true)
     }
+    // The low-battery warning gets a drawn battery (BatteryIcon) with the charge in it, not a theme icon that may be missing.
+    // (also a warning from another program: "Battery ..." with a percentage in the text)
+    readonly property bool isBattery: (notif.appIcon || "").toLowerCase().indexOf("battery") >= 0
+                                      || ((notif.summary || "").toLowerCase().indexOf("battery") >= 0 && /\d+\s*%/.test(notif.body || ""))
+    readonly property real batteryLevel: {
+        const m = /(\d+)\s*%/.exec((notif.summary || "") + " " + (notif.body || ""))
+        if (m) return parseInt(m[1])
+        const a = (notif.appIcon || "").toLowerCase()
+        return a.indexOf("empty") >= 0 ? 5 : (a.indexOf("low") >= 0 ? 10 : (a.indexOf("caution") >= 0 ? 20 : 50))
+    }
     // a glyph that stands in when there is no usable icon (theme colored)
     function fallbackGlyph() {
         const a = (notif.appIcon || "").toLowerCase()
@@ -91,14 +101,28 @@ Rectangle {
                 IconImage {
                     id: cardIcon
                     anchors.fill: parent
-                    visible: card.iconSource() !== "" && status === Image.Ready
+                    visible: !card.isBattery && card.iconSource() !== "" && status === Image.Ready
                     source: card.iconSource()
                     implicitSize: 40
+                }
+                // the low-battery warning: a tile with a drawn battery
+                Rectangle {
+                    anchors.fill: parent
+                    visible: card.isBattery
+                    color: card.batteryLevel <= 10 ? Qt.rgba(0.97, 0.46, 0.56, 0.14) : (card.batteryLevel <= 20 ? Qt.rgba(0.88, 0.69, 0.41, 0.14) : Qt.rgba(0.05, 0.73, 0.84, 0.13))
+                    border.width: 1; border.color: bat.tint
+                    BatteryIcon {
+                        id: bat
+                        anchors.centerIn: parent
+                        width: 26; height: 14
+                        level: card.batteryLevel
+                        color: card.theme.icon; red: card.theme.red
+                    }
                 }
                 // no icon, or one that could not be loaded: a tile in the theme colors
                 Rectangle {
                     anchors.fill: parent
-                    visible: !cardIcon.visible
+                    visible: !cardIcon.visible && !card.isBattery
                     color: card.critical ? Qt.rgba(0.97, 0.46, 0.56, 0.14) : Qt.rgba(0.05, 0.73, 0.84, 0.13)
                     border.width: 1; border.color: card.critical ? card.theme.red : card.theme.icon
                     Text {
