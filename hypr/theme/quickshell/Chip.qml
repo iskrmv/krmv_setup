@@ -127,7 +127,7 @@ Item {
             height: chip.boxH
             opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top
             clip: true
-            color: chip.theme.bg
+            color: chip.theme.surface
             border.color: chip.theme.muted
             border.width: 1
 

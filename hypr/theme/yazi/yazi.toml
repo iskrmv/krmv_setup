@@ -15,27 +15,31 @@ image_delay = 0
 image_filter = "lanczos3"
 image_quality = 75
 
-# ---- Opening files (Enter in yazi). Each kind of file has an opener that really works from yazi: text in Neovim (yazi waits
-# for it, it runs in the same terminal), video and music in mpv, images in swayimg, PDFs in zathura. The first one in "use" is
-# what Enter runs; the others are in the Open menu (the O key). Everything else goes to xdg-open (the defaults in Settings > Apps).
+# ---- Opening files (Enter in yazi). Enter opens a file with the app you chose in Settings > Apps (the system default, the same one
+# Dolphin and other file managers use): that is the "xdg" opener, a small script (scripts/yazi-open.sh). Only when no default is set for
+# that kind of file it falls back to Neovim / mpv / swayimg / zathura. The other openers are in the Open menu (the O key), for example
+# "Neovim" opens a text file right here in yazi.
 [opener]
-nvim  = [ { run = 'nvim %s',                        desc = "Neovim",                block = true,  for = "unix" } ]
-mpv   = [ { run = 'mpv --force-window=yes %s',      desc = "mpv (video / music)",   orphan = true, for = "unix" } ]
+xdg   = [ { run = 'sh "$HOME/.config/hypr/scripts/yazi-open.sh" %s', desc = "Default app (Settings > Apps)", orphan = true, for = "unix" } ]
+nvim  = [ { run = 'nvim %s',                        desc = "Neovim (here)",         block = true,  for = "unix" } ]
+mpv   = [ { run = 'mpv --force-window=yes %s',      desc = "mpv",                   orphan = true, for = "unix" } ]
 image = [ { run = 'swayimg %s',                     desc = "Image viewer",          orphan = true, for = "unix" } ]
-pdf   = [ { run = 'zathura %s',                     desc = "PDF reader (zathura)",  orphan = true, for = "unix" } ]
+pdf   = [ { run = 'zathura %s',                     desc = "zathura",               orphan = true, for = "unix" } ]
 
 [open]
 prepend_rules = [
-	{ mime = "text/*",                  use = [ "nvim", "open" ] },
-	{ mime = "application/json",        use = [ "nvim", "open" ] },
-	{ mime = "application/x-shellscript", use = [ "nvim", "open" ] },
-	{ mime = "application/toml",        use = [ "nvim", "open" ] },
-	{ mime = "application/xml",         use = [ "nvim", "open" ] },
-	{ mime = "inode/x-empty",           use = [ "nvim", "open" ] },
-	{ mime = "video/*",                 use = [ "mpv", "open" ] },
-	{ mime = "audio/*",                 use = [ "mpv", "open" ] },
-	{ mime = "image/*",                 use = [ "image", "open" ] },
-	{ mime = "application/pdf",         use = [ "pdf", "open" ] },
+	{ mime = "text/*",                    use = [ "xdg", "nvim", "open" ] },
+	{ mime = "application/json",          use = [ "xdg", "nvim", "open" ] },
+	{ mime = "application/x-shellscript", use = [ "xdg", "nvim", "open" ] },
+	{ mime = "application/toml",          use = [ "xdg", "nvim", "open" ] },
+	{ mime = "application/xml",           use = [ "xdg", "nvim", "open" ] },
+	{ mime = "inode/x-empty",             use = [ "xdg", "nvim", "open" ] },
+	{ mime = "video/*",                   use = [ "xdg", "mpv", "open" ] },
+	{ mime = "audio/*",                   use = [ "xdg", "mpv", "open" ] },
+	{ mime = "image/*",                   use = [ "xdg", "image", "open" ] },
+	{ mime = "application/pdf",           use = [ "xdg", "pdf", "open" ] },
+	{ mime = "application/vnd.*",         use = [ "xdg", "open" ] },            # Word, Excel, PowerPoint, OpenDocument ...
+	{ mime = "application/msword",        use = [ "xdg", "open" ] },
 ]
 
 # ---- Phone (MTP) folder: ~/Phone is a slow connection that answers ONE request at a time. Left alone, yazi reads every file it

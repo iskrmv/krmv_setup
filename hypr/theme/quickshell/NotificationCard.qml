@@ -15,7 +15,7 @@ Rectangle {
 
     Layout.fillWidth: true
     implicitHeight: content.implicitHeight + 27
-    color: theme.bg
+    color: theme.surface
     border.width: 1
     border.color: critical ? theme.red : theme.muted
 

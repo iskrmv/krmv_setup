@@ -15,22 +15,39 @@ ShellRoot {
     id: root
 
     // ---- Theme (Tokyo Night) ----
-    readonly property var theme: ({
-        bg: "#1a1b26", fg: "#a9b1d6", muted: "#444b6a", cyan: "#0db9d7",
-        bright: "#c0caf5", purple: "#ad8ee6", red: "#f7768e", yellow: "#e0af68", blue: "#7aa2f7",
-        dim: "#787c99",         // secondary text
-        icon: "#0db9d7",        // ONE color for ALL icons (off state: muted, problem: red)
-        font: root.fontFamily, size: 14,
-        naturalScroll: false,   // keep false: Hyprland already handles scroll direction (the sliders detect a trackpad themselves)
-        trayHide: ["nm-applet", "networkmanager", "nm-tray", "blueman"]  // tray apps to hide (matched against id or title)
-    })
+    // ---- colours and glass: Settings > Appearance. Read when the shell starts, changed live by Settings. ----
+    Palettes { id: pal }
+    property string paletteId: "tokyo-night"
+    property string accent: ""              // "#rrggbb", or "" = the palette's own accent
+    property bool glassOn: true             // the windows are a little see-through (off = solid)
+    property real glassAlpha: 0.92          // subtle 0.92, light 0.85, medium 0.75
+    readonly property var theme: {
+        const p = pal.presets[paletteId] || pal.presets["tokyo-night"]
+        const a = accent !== "" ? accent : p.icon
+        return ({
+            bg: p.bg, fg: p.fg, muted: p.muted, cyan: a,
+            bright: p.bright, purple: p.purple, red: p.red, yellow: p.yellow, blue: p.blue,
+            dim: p.dim,            // secondary text
+            icon: a,               // ONE color for ALL icons (off state: muted, problem: red)
+            surface: Qt.alpha(p.bg, glassOn ? glassAlpha : 1),     // the background of windows, panels and popups (a little see-through)
+            font: root.fontFamily, size: 14,
+            naturalScroll: false,   // keep false: Hyprland already handles scroll direction (the sliders detect a trackpad themselves)
+            trayHide: ["nm-applet", "networkmanager", "nm-tray", "blueman"]  // tray apps to hide (matched against id or title)
+        })
+    }
+    function applyConfig(c) {               // c = what appearance.sh get prints
+        if (c.font) fontFamily = c.font
+        if (c.palette) paletteId = c.palette
+        accent = c.accent || ""
+        glassOn = c.transparency !== false
+        glassAlpha = ({ subtle: 0.92, light: 0.85, medium: 0.75 })[c.glass] || 0.92
+    }
 
-    // The desktop font: read from the Settings > Appearance choice at start, and changed live by Settings.
     property string fontFamily: "JetBrainsMono Nerd Font"
     Process {
         running: true
-        command: ["sh", "-c", "sed -n 's/^font=//p' \"$HOME/.local/state/krmv-setup/appearance.conf\" 2>/dev/null | head -n1"]
-        stdout: StdioCollector { onStreamFinished: { const f = text.trim(); if (f !== "") root.fontFamily = f } }
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/appearance.sh", "get"]
+        stdout: StdioCollector { onStreamFinished: { try { root.applyConfig(JSON.parse(text)) } catch (e) { console.warn("appearance: " + e) } } }
     }
 
     // ---- State ----
@@ -719,7 +736,7 @@ ShellRoot {
         onCloseRequested: root.settingsOpen = false
         onWidgetToggled: (id, on) => root.setWidgetEnabled(id, on)
         onMoveWidgetsRequested: { root.settingsOpen = false; root.moveMode = true }
-        onFontChosen: family => root.fontFamily = family
+        onAppearanceChanged: cfg => root.applyConfig(cfg)
         onTouchpadNaturalChanged: on => root.tpNatural = on
     }
     IpcHandler {
@@ -906,7 +923,7 @@ ShellRoot {
                 screen: scope.modelData
                 anchors { top: true; left: true; right: true }
                 implicitHeight: 32
-                color: root.theme.bg
+                color: root.theme.surface
 
                 // Left
                 RowLayout {

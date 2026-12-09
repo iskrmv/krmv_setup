@@ -139,7 +139,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: panel.theme.bg
+        color: panel.theme.surface
         border.color: panel.theme.muted
         border.width: 1
 

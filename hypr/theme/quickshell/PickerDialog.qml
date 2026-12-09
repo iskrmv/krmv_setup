@@ -62,7 +62,7 @@ Item {
         width: Math.min(460, parent.width - 40)
         height: Math.min(parent.height - 60, 120 + Math.min(10, Math.max(1, dlg.shown.length)) * 38)
         anchors.centerIn: parent
-        color: dlg.theme.bg
+        color: dlg.theme.surface
         border.color: dlg.theme.muted; border.width: 1
         MouseArea { anchors.fill: parent }                // clicks inside do not reach the dimmed backdrop
 

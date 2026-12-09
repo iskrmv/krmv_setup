@@ -19,9 +19,12 @@ PanelWindow {
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
     property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true, dir: "~/Phone" }, stretch: { enabled: false, width: 1440, height: 1080 },
-                        layouts: "", appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24 }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+                        layouts: "", appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
-    signal fontChosen(string family)               // the desktop font changed: shell.qml applies it to the bar and the panels at once
+    signal appearanceChanged(var cfg)              // fonts, colours or glass changed: shell.qml applies them to the bar and the panels at once
+    Palettes { id: pal }
+    property bool applyPending: false              // an appearance setting was changed: tell the shell when the queue is done
+    function applyAppearance() { callApi(["appearance", "get"], t => app.appearanceChanged(parse(t, {}))) }
     property var cursors: []                       // installed cursor themes (loaded when the Appearance page opens)
     property string fontMsg: ""
     property bool hasBattery: true                 // set by shell.qml: a laptop has a battery, a desktop PC does not
@@ -177,7 +180,6 @@ PanelWindow {
         if (pickKind.indexOf("mime:") === 0) { act(["mime", "set", pickKind.substring(5), value]); mimeRefresh.restart(); return }
         act(["appearance", "set", pickKind === "terminal" ? "term_font" : "font", value])
         fontMsg = "Font changed to " + value + "."
-        if (pickKind === "desktop") fontChosen(value)
     }
     function loadCursors() { callApi(["appearance", "cursors"], t => { app.cursors = parse(t, []) }) }
     function parse(text, fallback) { try { return JSON.parse(text) } catch (e) { return fallback } }
@@ -259,10 +261,14 @@ PanelWindow {
 
     property var queue: []
     function act(args) {
+        if (args[0] === "appearance" && (args[1] === "set" || args[1] === "reset")) applyPending = true
         if (args[0] === "open") closeRequested()     // menus opened from here need the keyboard, so this window gets out of the way
         queue = queue.concat([args]); if (!actProc.running) runNext() }
     function runNext() {
-        if (queue.length === 0) { refresh(); if (page === 6) loadCamera(); return }
+        if (queue.length === 0) {
+            if (applyPending) { applyPending = false; applyAppearance() }
+            refresh(); if (page === 6) loadCamera(); return
+        }
         const a = queue[0]; queue = queue.slice(1)
         actProc.command = ["sh", app.api].concat(a)
         actProc.running = true
@@ -321,7 +327,7 @@ PanelWindow {
         Behavior on opacity { NumberAnimation { duration: 140 } }
         Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
         width: Math.min(app.width - 80, 1040); height: Math.min(app.height - 80, 700)
-        color: app.theme.bg
+        color: app.theme.surface
         border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
         MouseArea { anchors.fill: parent }      // clicks inside never close the window
 
@@ -569,6 +575,94 @@ PanelWindow {
 
                     UiCard {
                         theme: app.theme
+                        icon: "\uf53f"; title: "Colours"
+                        subtitle: "The colours of the bar, panels, popups, Settings and notifications. Pick a scheme, then (if you like) your own accent colour for the icons and highlights."
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            Repeater {
+                                model: pal.order
+                                delegate: UiButton {
+                                    required property string modelData
+                                    theme: app.theme; text: pal.presets[modelData].name
+                                    kind: app.st.appearance.palette === modelData ? "primary" : "secondary"
+                                    onClicked: app.act(["appearance", "set", "palette", modelData])
+                                }
+                            }
+                        }
+                        Row {                                      // the colours of the chosen scheme
+                            spacing: 4
+                            Repeater {
+                                model: ["bg", "fg", "muted", "purple", "blue", "yellow", "red"]
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    width: 34; height: 14; color: (pal.presets[app.st.appearance.palette] || pal.presets["tokyo-night"])[modelData]
+                                    border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.2)
+                                }
+                            }
+                            Rectangle { width: 34; height: 14; color: app.theme.icon; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.2) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Accent colour"
+                            subtitle: app.st.appearance.accent !== "" ? app.st.appearance.accent + "   (your colour)" : "The scheme's own"
+                            UiButton { theme: app.theme; text: "Scheme's own"; active: app.st.appearance.accent !== ""
+                                       onClicked: app.act(["appearance", "set", "accent", "default"]) }
+                        }
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            Repeater {
+                                model: ["#0db9d7", "#2ac3de", "#7aa2f7", "#ad8ee6", "#f7768e", "#ff9e64", "#e0af68", "#9ece6a", "#73daca", "#f2f2f2"]
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    readonly property bool mine: app.st.appearance.accent.toLowerCase() === modelData
+                                    width: 28; height: 28; color: modelData
+                                    border.width: mine ? 2 : 1; border.color: mine ? app.theme.bright : Qt.rgba(1, 1, 1, 0.25)
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                onClicked: app.act(["appearance", "set", "accent", parent.modelData]) }
+                                }
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 8
+                            UiInput { id: hexIn; theme: app.theme; Layout.fillWidth: true; placeholder: "Your own colour, like #ff8800" }
+                            UiButton {
+                                theme: app.theme; text: "Use it"; kind: "primary"
+                                active: /^#[0-9a-fA-F]{6}$/.test(hexIn.text.trim())
+                                onClicked: app.act(["appearance", "set", "accent", hexIn.text.trim()])
+                            }
+                        }
+                        UiButton { theme: app.theme; text: "Back to the default colours and glass"
+                                   onClicked: { app.act(["appearance", "reset", "colors"]) } }
+                    }
+
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf1fc"; title: "Glass"
+                        subtitle: "Windows can be a little see-through, with what is behind them blurred. Each one has its own switch."
+                        UiRow {
+                            theme: app.theme; title: "Transparency"
+                            subtitle: app.st.appearance.transparency ? "The windows let a little of what is behind them show." : "Off: the windows are solid."
+                            Toggle { theme: app.theme; on: app.st.appearance.transparency
+                                     onToggled: app.act(["appearance", "set", "transparency", app.st.appearance.transparency ? "off" : "on"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "How much"
+                            opacity: app.st.appearance.transparency ? 1 : 0.4
+                            UiSegment {
+                                theme: app.theme; current: app.st.appearance.glass
+                                options: [ { label: "Subtle", value: "subtle" }, { label: "Light", value: "light" }, { label: "Medium", value: "medium" } ]
+                                onPicked: v => app.act(["appearance", "set", "glass", v])
+                            }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Blur"
+                            subtitle: app.st.appearance.transparency ? "Blurs what is behind the windows (done by Hyprland)." : "Blur is only visible when Transparency is on."
+                            Toggle { theme: app.theme; on: app.st.appearance.blur
+                                     onToggled: app.act(["appearance", "set", "blur", app.st.appearance.blur ? "off" : "on"]) }
+                        }
+                    }
+
+                    UiCard {
+                        theme: app.theme
                         icon: "\uf031"; title: "Fonts"
                         subtitle: "Pick from the fonts installed on this computer. Type to search: names that start with the letters come first."
                         UiRow {
@@ -599,7 +693,7 @@ PanelWindow {
                         }
                         UiButton {
                             theme: app.theme; text: "Back to the default fonts"
-                            onClicked: { app.act(["appearance", "reset"]); app.fontChosen("JetBrainsMono Nerd Font"); app.fontMsg = "Default fonts restored." }
+                            onClicked: { app.act(["appearance", "reset", "fonts"]); app.applyAppearance(); app.fontMsg = "Default fonts restored." }
                         }
                     }
 

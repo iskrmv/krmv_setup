@@ -36,7 +36,7 @@ PopupWindow {
         anchors.fill: parent
         anchors.topMargin: 6
         radius: 0
-        color: pop.theme.bg
+        color: pop.theme.surface
         border.color: pop.theme.muted
         border.width: 1
         opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top

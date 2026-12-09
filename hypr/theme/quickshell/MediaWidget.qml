@@ -172,7 +172,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             anchors.topMargin: 6
-            color: media.theme.bg
+            color: media.theme.surface
             border.width: 1
             border.color: media.theme.muted
             opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top

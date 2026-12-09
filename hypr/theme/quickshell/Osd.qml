@@ -51,7 +51,7 @@ PanelWindow {
     Rectangle {
         id: box
         anchors.fill: parent
-        color: osd.theme.bg
+        color: osd.theme.surface
         border.width: 1
         border.color: osd.theme.muted
         opacity: osd.shown ? 1 : 0

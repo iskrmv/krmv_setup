@@ -3,9 +3,16 @@
 #   appearance.sh get                       what is set now (JSON)
 #   appearance.sh cursors                   the installed cursor themes (JSON list)
 #   appearance.sh fonts desktop|terminal    the installed font families (JSON list; the Settings window shows them in its own picker)
-#   appearance.sh set <key> <value>         key: font | term_font | cursor | cursor_size
+#   appearance.sh set <key> <value>         key: font | term_font | cursor | cursor_size | palette | accent | transparency | glass | blur
 #   appearance.sh apply                     write the saved choices into every place that needs them (install.sh and login run this)
-#   appearance.sh reset                     back to the defaults
+#   appearance.sh reset [fonts|colors]      back to the defaults (only the fonts, only the colours and glass, or everything)
+# Colours and glass (Quickshell: bar, panels, popups, Settings, notifications):
+#   palette       tokyo-night (default) | catppuccin | nord | gruvbox | dracula | rose-pine | everforest
+#   accent        #rrggbb, the colour of the icons and highlights; "default" = the palette's own
+#   transparency  on | off     how see-through the windows are (off = solid)
+#   glass         subtle | light | medium   how much (alpha 0.92 / 0.85 / 0.75)
+#   blur          on | off     blur of what is behind the windows (Hyprland layer rule krmv-quickshell-blur in conf/rules.lua;
+#                              it only shows when transparency is on). Switched live with `hyprctl eval`, else at the next login.
 # The choices live in ~/.local/state/krmv-setup/appearance.conf (key=value lines). Where they go:
 #   desktop font:  the bar, panels and Settings (Quickshell reads the file; Settings tells it at once), rofi (theme/rofi/config.rasi),
 #                  the lock screen (theme/hyprlock/hyprlock.conf)
@@ -64,10 +71,17 @@ apply_cursor() {
     mkdir -p "$d"; printf '[Icon Theme]\nName=Default\nInherits=%s\n' "$t" > "$d/index.theme"
   fi
 }
+apply_blur() {       # apply_blur on|off: the rule is made in conf/rules.lua (a global handle); switch it live, or reload the config as a fallback
+  command -v hyprctl >/dev/null 2>&1 || return 0
+  if [ "$1" = on ]; then v=true; else v=false; fi
+  out="$(hyprctl eval "if krmv_blur then krmv_blur:set_enabled($v) else error('no handle') end" 2>&1)"
+  case "$out" in ok*|OK*|'') ;; *) hyprctl reload >/dev/null 2>&1 ;; esac
+}
 apply_all() {
   apply_desktop_font "$(cget font "$DEF_FONT")"
   apply_term_font "$(cget term_font "$DEF_FONT")"
   apply_cursor "$(cget cursor default)" "$(cget cursor_size 24)"
+  apply_blur "$(cget blur on)"
 }
 
 # ---------------------------------------------------------------------------------------------- lists
@@ -102,6 +116,17 @@ set_value() {        # set_value <key> <value>  -> checks it, saves it, applies 
     cursor_size)
       case "$2" in 24|32|48|64) ;; *) return 1 ;; esac
       cput cursor_size "$2"; apply_cursor "$(cget cursor default)" "$2" ;;
+    palette)
+      case "$2" in tokyo-night|catppuccin|nord|gruvbox|dracula|rose-pine|everforest) cput palette "$2" ;; *) return 1 ;; esac ;;
+    accent)
+      case "$2" in
+        default) sed -i '/^accent=/d' "$CONF" 2>/dev/null; return 0 ;;
+        '#'[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) cput accent "$2" ;;
+        *) return 1 ;;
+      esac ;;
+    transparency) case "$2" in on|off) cput transparency "$2" ;; *) return 1 ;; esac ;;
+    glass)        case "$2" in subtle|light|medium) cput glass "$2" ;; *) return 1 ;; esac ;;
+    blur)         case "$2" in on|off) cput blur "$2"; apply_blur "$2" ;; *) return 1 ;; esac ;;
     *) return 1 ;;
   esac
 }
@@ -109,11 +134,19 @@ set_value() {        # set_value <key> <value>  -> checks it, saves it, applies 
 case "${1:-get}" in
   get)     jq -n -c --arg f "$(cget font "$DEF_FONT")" --arg t "$(cget term_font "$DEF_FONT")" \
              --arg c "$(cget cursor default)" --arg s "$(cget cursor_size 24)" \
-             '{font: $f, termFont: $t, cursor: $c, cursorSize: ($s | tonumber)}' ;;
+             --arg pa "$(cget palette tokyo-night)" --arg ac "$(cget accent "")" --arg tr "$(cget transparency on)" \
+             --arg gl "$(cget glass subtle)" --arg bl "$(cget blur on)" \
+             '{font: $f, termFont: $t, cursor: $c, cursorSize: ($s | tonumber), palette: $pa, accent: $ac,
+               transparency: ($tr == "on"), glass: $gl, blur: ($bl == "on")}' ;;
   cursors) cursors_json ;;
   fonts)   fonts_json "$2" ;;
   set)     set_value "$2" "$3" ;;
   apply)   apply_all ;;
-  reset)   : > "$CONF"; apply_all ;;
-  *) echo "Usage: $0 get | cursors | fonts desktop|terminal | set <font|term_font|cursor|cursor_size> <value> | apply | reset"; exit 1 ;;
+  reset)   case "$2" in
+             fonts)  sed -i '/^font=/d; /^term_font=/d' "$CONF" 2>/dev/null ;;
+             colors) sed -i '/^palette=/d; /^accent=/d; /^transparency=/d; /^glass=/d; /^blur=/d' "$CONF" 2>/dev/null ;;
+             *)      : > "$CONF" ;;
+           esac
+           apply_all ;;
+  *) echo "Usage: $0 get | cursors | fonts desktop|terminal | set <font|term_font|cursor|cursor_size> <value> | apply | reset [fonts|colors]"; exit 1 ;;
 esac

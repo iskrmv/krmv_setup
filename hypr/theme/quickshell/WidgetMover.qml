@@ -57,7 +57,7 @@ PanelWindow {
             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 50 }
             width: 340
             height: listCol.implicitHeight + 28
-            color: mover.theme.bg
+            color: mover.theme.surface
             border.width: 1
             border.color: mover.theme.muted
 

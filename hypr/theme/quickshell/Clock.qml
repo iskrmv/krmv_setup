@@ -65,7 +65,7 @@ Item {
             anchors.fill: parent
             anchors.topMargin: 6
             radius: 0
-            color: clock.theme.bg
+            color: clock.theme.surface
             border.color: clock.theme.muted
             border.width: 1
             opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top

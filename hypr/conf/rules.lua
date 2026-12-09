@@ -36,3 +36,24 @@ hl.layer_rule({
   match = { namespace = "^hyprpicker$" },
   no_anim = true,
 })
+
+-- Blur behind the Quickshell windows (the bar, panels, popups, Settings, notifications). It is a layer rule, switched on and off in
+-- SUPER + I > Appearance > Glass (the handle is global so `hyprctl eval` can reach it). It only shows when the windows are see-through.
+-- ignore_alpha: pixels that are almost fully transparent (the empty space around a panel) are not blurred.
+local blur_state = "on"
+local af = io.open((os.getenv("HOME") or "") .. "/.local/state/krmv-setup/appearance.conf", "r")
+if af then
+  for line in af:lines() do
+    local k, v = line:match("^([%w_]+)=(.*)$")
+    if k == "blur" and v == "off" then blur_state = "off" end
+  end
+  af:close()
+end
+krmv_blur = hl.layer_rule({
+  name = "krmv-quickshell-blur",
+  match = { namespace = "^quickshell$" },
+  blur = true,
+  blur_popups = true,
+  ignore_alpha = 0.2,
+})
+if blur_state == "off" then krmv_blur:set_enabled(false) end

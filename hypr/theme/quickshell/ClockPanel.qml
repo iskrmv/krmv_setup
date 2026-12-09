@@ -83,7 +83,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: panel.theme.bg
+        color: panel.theme.surface
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.12)
 

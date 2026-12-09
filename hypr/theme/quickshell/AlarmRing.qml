@@ -23,7 +23,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: ring.theme.bg
+        color: ring.theme.surface
         border.width: 1
         border.color: ring.theme.icon
 

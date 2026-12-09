@@ -77,7 +77,7 @@ Scope {
 
         Rectangle {
             anchors.fill: parent
-            color: sw.theme.bg
+            color: sw.theme.surface
             border.width: 1
             border.color: sw.theme.muted
 

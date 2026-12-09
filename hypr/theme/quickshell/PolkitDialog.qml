@@ -38,7 +38,7 @@ Scope {
             id: card
             anchors.fill: parent
             implicitHeight: col.implicitHeight + 36
-            color: pk.theme.bg
+            color: pk.theme.surface
             border.width: 1
             border.color: pk.theme.icon
 
