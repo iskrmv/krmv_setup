@@ -25,3 +25,18 @@ if f then
   end
   f:close()
 end
+
+-- Screen mode (the Fn display key / SUPER + P, and SUPER + I > Display > Screen mode): screens that are switched off or duplicated.
+-- scripts/display-mode.sh writes display-mode.tsv: "off<TAB>name" or "mirror<TAB>name<TAB>screen it copies".
+local mf = io.open((os.getenv("HOME") or "") .. "/.local/state/krmv-setup/display-mode.tsv", "r")
+if mf then
+  for line in mf:lines() do
+    local kind, name, target = line:match("^(%w+)\t([^\t]*)\t?(.*)$")
+    if kind == "off" and name ~= "" then
+      hl.monitor({ output = name, disabled = true })
+    elseif kind == "mirror" and name ~= "" and target ~= "" then
+      hl.monitor({ output = name, mode = "preferred", position = "auto", scale = 1, mirror = target })
+    end
+  end
+  mf:close()
+end

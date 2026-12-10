@@ -26,3 +26,5 @@ kill	SUPER + K	Force kill the focused app	sh ~/.config/hypr/scripts/kill-active.
 calculator	XF86Calculator	Calculator key: Arithmetic	arithmetic
 omen2	XF86Launch2	HP Omen key: terminal	sh ~/.config/hypr/scripts/open-default.sh terminal
 omen1	XF86Launch1	Launch key 1: terminal	sh ~/.config/hypr/scripts/open-default.sh terminal
+displaymode	XF86Display	Screen mode: laptop only / duplicate / extend / other screen only (the Fn display key)	sh ~/.config/hypr/scripts/display-mode.sh cycle
+displaymode2	SUPER + P	Screen mode (the same as the Fn display key)	sh ~/.config/hypr/scripts/display-mode.sh cycle

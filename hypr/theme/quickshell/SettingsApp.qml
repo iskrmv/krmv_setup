@@ -19,7 +19,7 @@ PanelWindow {
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
     property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true, dir: "~/Phone" }, stretch: { enabled: false, width: 1440, height: 1080 },
-                        layouts: "", appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+                        layouts: "", screenMode: "extend", screens: 1, appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
     signal appearanceChanged(var cfg)              // fonts, colours or glass changed: shell.qml applies them to the bar and the panels at once
     Palettes { id: pal }
@@ -421,6 +421,36 @@ PanelWindow {
                 ColumnLayout {
                     visible: app.page === 0
                     Layout.fillWidth: true; spacing: 16
+
+                    // Screen mode: what the Fn display key does (the same four choices, like Windows + P)
+                    UiCard {
+                        visible: app.st.screens >= 2
+                        theme: app.theme
+                        icon: "\uf108"; title: "Screen mode"
+                        subtitle: "What to show on your screens. The Fn display key (and SUPER + P) goes through these four in turn; change that shortcut in Keyboard shortcuts."
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            Repeater {
+                                model: [ { id: "internal", name: "Laptop screen only" }, { id: "mirror", name: "Duplicate" },
+                                         { id: "extend", name: "Extend" }, { id: "external", name: "Other screen only" } ]
+                                delegate: UiButton {
+                                    required property var modelData
+                                    theme: app.theme; text: modelData.name
+                                    kind: app.st.screenMode === modelData.id ? "primary" : "secondary"
+                                    onClicked: app.act(["displaymode", modelData.id])
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: app.st.screenMode === "mirror" ? "Duplicate: the same picture on every screen."
+                                  : app.st.screenMode === "internal" ? "Only the laptop screen is on; the other screens are switched off."
+                                  : app.st.screenMode === "external" ? "Only the other screen is on; the laptop screen is switched off (after a restart it is back on)."
+                                  : "Extend: every screen shows its own part of the desktop."
+                            color: app.theme.dim
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 3
+                        }
+                    }
 
                     // keep / revert bar
                     Rectangle {

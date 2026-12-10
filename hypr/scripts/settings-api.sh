@@ -2,7 +2,7 @@
 # Backend of the Settings app (theme/quickshell/SettingsApp.qml). The app only draws; this script reads and changes things.
 #   settings-api.sh state [page]          print what the app shows (for that page only; everything without a page), as one JSON object
 #   settings-api.sh <action> [arguments]  do one thing (toggle-night, toggle-mouse, polkit, stretch, dns, display, geo,
-#                                         location, phone, plug, layout, appearance, netmerge, wifi, audio, open); the app asks for the state again afterwards
+#                                         location, phone, plug, layout, displaymode, appearance, netmerge, wifi, audio, open); the app asks for the state again afterwards
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
 CFG="${HYPR_CFG:-$HOME/.config/hypr}"
 S="$CFG/scripts"
@@ -40,8 +40,11 @@ state() {
         rate: (.refreshRate * 100 | round / 100), scale: (.scale * 100 | round / 100),
         modes: ([.availableModes[] | sub("Hz$"; "")] | reduce .[] as $m ([]; if index($m) then . else . + [$m] end))}]' 2>/dev/null)"
     [ -n "$monitors" ] || monitors='[]'
+    dm="$(sh "$S/display-mode.sh" state 2>/dev/null)"; screen_mode="${dm%% *}"; screens="${dm#* }"      # "<mode> <number of screens>"
+    case "$screens" in ''|*[!0-9]*) screens=1 ;; esac
     add "$(jq -n -c --argjson night "$night" --argjson stOn "$st_on" --arg stW "$sw" --arg stH "$sh_" --arg stM "$st_method" --argjson monitors "$monitors" \
-      '{night: $night, monitors: $monitors, stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}}')"
+      --arg sm "${screen_mode:-single}" --argjson scr "$screens" \
+      '{night: $night, monitors: $monitors, screenMode: $sm, screens: $scr, stretch: {enabled: $stOn, width: ($stW | tonumber), height: ($stH | tonumber), method: $stM}}')"
   fi
 
   if want 1; then                                                      # ---- Appearance
@@ -200,6 +203,8 @@ case "${1:-state}" in
       mount|umount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
       setdir) sh "$S/phone-mount.sh" setdir "$3" >/dev/null 2>&1 & ;;                 # asks for the password once for /home/Phone
     esac ;;
+  displaymode)   # displaymode internal|mirror|extend|external|cycle   (see display-mode.sh; the Fn display key does "cycle")
+    sh "$S/display-mode.sh" "$2" >/dev/null 2>&1 ;;
   layout)        # layout available | add <layout> | remove <layout> | next   (see layout.sh)
     sh "$S/layout.sh" "$2" "$3" ;;
   appearance)    # appearance get | cursors | pick desktop|terminal | set <key> <value> | reset   (see appearance.sh)
