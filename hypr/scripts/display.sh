@@ -1,193 +1,172 @@
 #!/bin/sh
-# Display settings (SUPER + I > Display): resolution and refresh rate, scale, rotation, position, mirroring.
-# Changes apply at once and are saved in ~/.local/state/krmv-setup/monitors.tsv, which conf/display.lua reads at login.
-# After a change you get 12 seconds to confirm; if you do nothing (black screen?) the old settings come back.
+# display.sh - the backend of Settings > Display (and of the Fn display key, through display-mode.sh).
+#
+#   display.sh json             every screen (also the ones that are switched off) as JSON, for the Settings app
+#   display.sh records          the same as lines of monitors.tsv (what is on now + what you saved)
+#   display.sh apply "<lines>"  try a whole layout NOW without saving it (the old one is kept for "revert")
+#   display.sh keep             save what was tried (monitors.tsv, read by conf/display.lua at every login)
+#   display.sh revert           go back to the layout from before "apply"
+#   display.sh reset            try every screen at its preferred mode, scale 1, side by side ("keep" then forgets your settings)
+#   display.sh mode <internal|mirror|extend|external>   apply + save at once (used by display-mode.sh, the Fn display key)
+#   display.sh menu             opens Settings > Display
+#
+# monitors.tsv: one line per screen, columns separated by a TAB:
+#   name  mode  position  scale  transform  mirror  enabled  vrr  bitdepth  cm
+#   eDP-1 1920x1080@144.00  0x0  1.25  0  (empty)  1  (empty = Hyprland's default)  8  (empty = srgb)
+# Older files have only the first six columns; they still work.
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
 FILE="$STATE/monitors.tsv"
-REAL_ROFI=/usr/bin/rofi
-[ -x "$REAL_ROFI" ] || REAL_ROFI=rofi
+PREV="$STATE/monitors.prev.tsv"           # the layout before "apply" (for revert)
+TRY="$STATE/monitors.try.tsv"             # the layout being tried (for keep)
 mkdir -p "$STATE"
-note() { notify-send "Display" "$1" 2>/dev/null; }
-menu() { rofi -dmenu -i -no-custom -p "$1" -mesg "$2"; }
+INTERNAL_RE='^(eDP|LVDS|DSI)'
 
-monitors_json() { hyprctl monitors -j 2>/dev/null; }
+live_json() { hyprctl monitors all -j 2>/dev/null; }
 
-pick_monitor() {
-  json="$(monitors_json)"
-  n="$(printf '%s' "$json" | jq 'length')"
-  [ "$n" -gt 0 ] 2>/dev/null || { note "No monitor found"; return 1; }
-  if [ "$n" = 1 ]; then printf '%s' "$json" | jq -r '.[0].name'; return 0; fi
-  line="$(printf '%s' "$json" | jq -r '.[] | "\(.name)   \(.width)x\(.height)   scale \(.scale)   \(.make) \(.model)"' | menu "Screen" "Which screen?")" || return 1
-  printf '%s' "$line" | awk '{ print $1 }'
+# ---- json: the live state merged with what was saved (vrr / colour settings cannot be read back from Hyprland exactly)
+json() {
+  live="$(live_json)"; [ -n "$live" ] || live='[]'
+  saved="$(cat "$FILE" 2>/dev/null)"
+  printf '%s' "$live" | jq -c --arg saved "$saved" --arg ire "$INTERNAL_RE" '
+    ($saved | split("\n") | map(select(length > 0) | split("\t")) | map({ key: .[0], value: . }) | from_entries) as $sv
+    | . as $all
+    | [ .[] | . as $m | ($sv[$m.name] // []) as $s
+        | ([ ($m.availableModes // [])[] | sub("Hz$"; "") ] | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)) as $modes
+        | (if ($m.disabled // false) or ($m.width // 0) == 0
+             then (($s[1] // "") | select(test("^[0-9]+x[0-9]+@")) ) // ($modes[0] // "1920x1080@60.00")
+             else "\($m.width)x\($m.height)@\($m.refreshRate)" end) as $mode
+        | ($mode | split("@")) as $mp
+        | ($m.mirrorOf // "none" | tostring) as $mo
+        | (if $mo == "none" or $mo == "" or $mo == "-1" then ""
+           else ([ $all[] | select((.id | tostring) == $mo or .name == $mo) | .name ][0] // "") end) as $mirror
+        | (($m.disabled // false) or $mirror != "") as $away          # off or copying another screen: it has no place of its own
+        | {
+            name: $m.name,
+            desc: ([$m.make // "", $m.model // ""] | map(select(. != "")) | join(" ")),
+            internal: ($m.name | test($ire)),
+            enabled: (($m.disabled // false) | not),
+            focused: ($m.focused // false),
+            w: ($mp[0] | split("x")[0] | tonumber), h: ($mp[0] | split("x")[1] | tonumber),
+            rate: (($mp[1] // "60") | tonumber * 100 | round / 100),
+            x: (if $away then (($s[2] // "0x0") | split("x")[0] | tonumber? // 0) else $m.x end),
+            y: (if $away then (($s[2] // "0x0") | split("x")[1] | tonumber? // 0) else $m.y end),
+            scale: (if ($m.disabled // false) and (($s[3] // "") | test("^[0-9.]+$")) then ($s[3] | tonumber) else ($m.scale // 1) end),
+            transform: (if ($m.disabled // false) then (($s[4] // "0") | tonumber? // 0) else ($m.transform // 0) end),
+            mirror: $mirror,
+            vrr: (($s[7] // "") | tonumber? // null),
+            bitdepth: ((($s[8] // "") | tonumber?) // (if (($m.currentFormat // "") | test("2101010")) then 10 else 8 end)),
+            cm: (($s[9] // "") | if . != "" then . else (($m.colorManagementPreset // "srgb") | if . == "srgb" then "" else . end) end),
+            mmW: ($m.physicalWidth // 0), mmH: ($m.physicalHeight // 0),
+            modes: $modes
+          } ]' 2>/dev/null || echo '[]'
 }
 
-# one saved line per screen: name <TAB> mode <TAB> position <TAB> scale <TAB> transform <TAB> mirror
-current_record() {   # current_record <name>  -> the saved line, or one built from the live state
-  rec="$(awk -F'\t' -v n="$1" '$1 == n' "$FILE" 2>/dev/null | head -n1)"
-  if [ -z "$rec" ]; then
-    rec="$(monitors_json | jq -r --arg n "$1" '.[] | select(.name == $n) | [ .name, "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)", "\(.x)x\(.y)", (.scale * 100 | round / 100 | tostring), (.transform | tostring), "" ] | join("\t")')"
-  fi
-  printf '%s' "$rec"
+# ---- records: json -> monitors.tsv lines
+# rate2: 144 -> "144.00", 59.94 -> "59.94" (the mode string Hyprland expects)
+JQDEFS='def rate2: (. * 100 | round) as $r | "\($r / 100 | floor).\($r % 100 | tostring | if length == 1 then "0" + . else . end)";
+        def line: [ .name, "\(.w)x\(.h)@\(.rate | rate2)", (if .mirror != "" then "auto" else "\(.x)x\(.y)" end), (.scale | tostring),
+                    (.transform | tostring), .mirror, (if .enabled then "1" else "0" end), (if .vrr == null then "" else (.vrr | tostring) end),
+                    (.bitdepth | tostring), .cm ] | join("\t");'
+records() { json | jq -r "$JQDEFS"' .[] | line'; }
+
+# ---- lines -> one block of Lua (screens that stay on first, the ones switched off last: never all of them)
+lua_for() {     # lua_for <file with lines>
+  awk -F'\t' -v ire="$INTERNAL_RE" '
+    NF >= 2 && $1 != "" {
+      n++; name[n] = $1; on[n] = ($7 == "0") ? 0 : 1; line[n] = $0
+      if (on[n] && $6 == "") placed++
+      if (on[n]) live[$1] = 1
+    }
+    END {
+      if (placed == 0) { print "ERROR: at least one screen must stay on (and not only copy another one)" > "/dev/stderr"; exit 3 }
+      for (i = 1; i <= n; i++) {
+        if (!on[i]) continue
+        split(line[i], f, "\t")
+        s = f[4]; if (s == "") s = 1; if (s != "auto") s = s + 0
+        pos = f[3]; if (pos == "") pos = "auto"
+        mode = f[2]; if (mode == "") mode = "preferred"
+        printf "hl.monitor({ output = \"%s\", mode = \"%s\", position = \"%s\", scale = %s, transform = %d", f[1], mode, pos, s, f[5] + 0
+        if (f[6] != "" && (f[6] in live)) printf ", mirror = \"%s\"", f[6]
+        if (f[8] ~ /^-?[0-9]+$/) printf ", vrr = %d", f[8]
+        if (f[9] == "10") printf ", bitdepth = 10"; else printf ", bitdepth = 8"
+        if (f[10] ~ /^[a-z0-9]+$/) printf ", cm = \"%s\"", f[10]
+        printf " })\n"
+      }
+      for (i = 1; i <= n; i++) if (!on[i]) printf "hl.monitor({ output = \"%s\", disabled = true })\n", name[i]
+    }' "$1"
 }
 
-save_record() { # save_record <record>
-  name="$(printf '%s' "$1" | cut -f1)"
+eval_file() {   # eval_file <file with lines>  -> applies them; prints the error (if any) and fails
+  lua="$(lua_for "$1" 2>&1)" || { printf '%s\n' "$lua"; return 1; }
+  out="$(timeout 8 hyprctl eval "$lua" 2>&1)"
+  case "$out" in ok*|OK*|'') return 0 ;; *) printf '%s\n' "$out"; return 1 ;; esac
+}
+
+# merge <file with lines>: those screens replace their lines in monitors.tsv (other screens you saved stay)
+merge() {
   tmp="$(mktemp)"
-  { awk -F'\t' -v n="$name" '$1 != n' "$FILE" 2>/dev/null; printf '%s\n' "$1"; } > "$tmp"
+  awk -F'\t' 'NR == FNR { if ($1 != "") seen[$1] = 1; next } !($1 in seen)' "$1" "$FILE" > "$tmp" 2>/dev/null
+  grep -v '^$' "$1" >> "$tmp"
   mv "$tmp" "$FILE"
+  rm -f "$STATE/display-mode.tsv"           # the older Fn-key file: monitors.tsv now holds "switched off" and "mirror" too
 }
 
-lua_for() {     # lua_for <record> -> the hl.monitor() call
-  printf '%s' "$1" | awk -F'\t' '{
-    s = $4; if (s != "auto") s = s + 0
-    printf "hl.monitor({ output = \"%s\", mode = \"%s\", position = \"%s\", scale = %s, transform = %d", $1, $2, $3, s, $5
-    if ($6 != "") printf ", mirror = \"%s\"", $6
-    printf " })"
-  }'
+apply() {       # apply "<lines>"
+  records > "$PREV"
+  printf '%s\n' "$1" | grep -v '^$' > "$TRY"
+  if eval_file "$TRY"; then echo ok; else rm -f "$TRY"; return 1; fi
 }
 
-apply_record() { hyprctl eval "$(lua_for "$1")" >/dev/null 2>&1; }
-
-# change <name> <new record>: apply, ask for confirmation, keep or go back
-change() {
-  name="$1"; new="$2"
-  old="$(current_record "$name")"
-  apply_record "$new"
-  sleep 1
-  ans="$(printf 'Keep these settings\nGo back\n' | timeout 12 "$REAL_ROFI" -dmenu -i -no-custom -p "Display" -mesg "Keeping the new settings in 12 seconds... Pick Go back (or do nothing) to undo." 2>/dev/null)"
-  case "$ans" in
-    "Keep these settings") save_record "$new"; note "Saved" ;;
-    *) apply_record "$old"; note "Went back to the previous settings" ;;
-  esac
-}
-
-set_field() {   # set_field <name> <field number 2-6> <value>
-  rec="$(current_record "$1")"
-  new="$(printf '%s' "$rec" | awk -F'\t' -v OFS='\t' -v f="$2" -v v="$3" '{ $f = v; print }')"
-  change "$1" "$new"
-}
-
-resolution_menu() {
-  name="$1"
-  modes="$(monitors_json | jq -r --arg n "$name" '.[] | select(.name == $n) | .availableModes[]' | sed 's/Hz$//' | awk '!seen[$0]++')"
-  [ -n "$modes" ] || { note "No modes reported"; return; }
-  pick="$( { echo 'Custom resolution...'; printf '%s\n' "$modes"; } | menu "Resolution" "Resolution @ refresh rate for $name")" || return
-  case "$pick" in
-    Custom*)
-      cur="$(current_record "$name" | cut -f2)"
-      pick="$(printf '' | rofi -dmenu -p "Custom" -mesg "WIDTHxHEIGHT or WIDTHxHEIGHT@HZ, e.g. 1440x1080 or 1280x960@60. Now: $cur")" || return
-      case "$pick" in
-        *@*) ;;
-        *) rate="${cur#*@}"; [ "$rate" = "$cur" ] && rate=60; pick="$pick@$rate" ;;
-      esac
-      printf '%s' "$pick" | grep -Eq '^[0-9]{3,5}x[0-9]{3,5}@[0-9]+(\.[0-9]+)?$' || { note "That does not look like 1440x1080 or 1440x1080@60"; return; } ;;
-  esac
-  [ -n "$pick" ] && set_field "$name" 2 "$pick"
-}
-
-scale_menu() {
-  name="$1"
-  pick="$(printf '1\n1.25\n1.5\n1.75\n2\nauto\ncustom...\n' | menu "Scale" "1 = sharpest and smallest, 2 = twice as big")" || return
-  case "$pick" in
-    custom*) pick="$(printf '' | rofi -dmenu -p "Scale" -mesg "A number between 0.5 and 4, e.g. 1.33")" || return ;;
-  esac
-  case "$pick" in auto) ;; ''|*[!0-9.]*) note "Not a number"; return ;; esac
-  set_field "$name" 4 "$pick"
-}
-
-rotation_menu() {
-  name="$1"
-  pick="$(printf 'Normal\nRotate 90 degrees\nRotate 180 degrees\nRotate 270 degrees\n' | menu "Rotation" "$name")" || return
-  case "$pick" in
-    Normal) t=0 ;; *"90 "*) t=1 ;; *"180 "*) t=2 ;; *"270 "*) t=3 ;; *) return ;;
-  esac
-  set_field "$name" 5 "$t"
-}
-
-position_menu() {
-  name="$1"
-  json="$(monitors_json)"
-  [ "$(printf '%s' "$json" | jq 'length')" -gt 1 ] || { note "Only one screen is connected"; return; }
-  other="$(printf '%s' "$json" | jq -r --arg n "$name" '.[] | select(.name != $n) | .name' | menu "Next to" "Place $name next to which screen?")" || return
-  side="$(printf 'Right of it\nLeft of it\nAbove it\nBelow it\n' | menu "Side" "$name goes ...")" || return
-  pos="$(printf '%s' "$json" | jq -r --arg me "$name" --arg o "$other" --arg side "$side" '
-    def lw: ((if (.transform % 2) == 1 then .height else .width end) / .scale | floor);
-    def lh: ((if (.transform % 2) == 1 then .width else .height end) / .scale | floor);
-    (.[] | select(.name == $me)) as $m | (.[] | select(.name == $o)) as $t |
-    if   $side | startswith("Right") then "\($t.x + ($t | lw))x\($t.y)"
-    elif $side | startswith("Left")  then "\($t.x - ($m | lw))x\($t.y)"
-    elif $side | startswith("Above") then "\($t.x)x\($t.y - ($m | lh))"
-    else "\($t.x)x\($t.y + ($t | lh))" end')"
-  [ -n "$pos" ] && set_field "$name" 3 "$pos"
-}
-
-mirror_menu() {
-  name="$1"
-  json="$(monitors_json)"
-  [ "$(printf '%s' "$json" | jq 'length')" -gt 1 ] || { note "Only one screen is connected"; return; }
-  pick="$( { echo 'Stop mirroring'; printf '%s' "$json" | jq -r --arg n "$name" '.[] | select(.name != $n) | .name'; } | menu "Mirror" "Show the picture of which screen on $name?")" || return
-  case "$pick" in "Stop mirroring") pick="" ;; esac
-  set_field "$name" 6 "$pick"
-}
-
-# ---- stretched resolution for games (gamescope), see krmv-stretch.sh
-STRETCH="$STATE/stretch.conf"
-sget() { sed -n "s/^$1=//p" "$STRETCH" 2>/dev/null | head -n1; }
-sput() {   # sput key value
-  touch "$STRETCH"
-  if grep -q "^$1=" "$STRETCH"; then sed -i "s|^$1=.*|$1=$2|" "$STRETCH"; else echo "$1=$2" >> "$STRETCH"; fi
-}
-stretch_menu() {
-  while :; do
-    on="$(sget enabled)"; w="$(sget width)"; h="$(sget height)"
-    [ -n "$w" ] || { w=1440; h=1080; }
-    if [ "$on" = 1 ]; then state="ON"; else state="OFF"; fi
-    pick="$(printf 'Stretch is %s (click to switch)\nResolution to stretch: %sx%s\nCopy the Steam launch option\n' "$state" "$w" "$h" \
-      | menu "Stretch" "Games run at that resolution (e.g. 4:3) and are stretched over the whole 16:9 screen.")" || return
-    case "$pick" in
-      "Stretch is"*)
-        if [ "$on" = 1 ]; then sput enabled 0; note "Stretch is now OFF"; else sput enabled 1; sput width "$w"; sput height "$h"; note "Stretch is now ON ($w x $h). Games started with krmv-stretch use it. Per game: KRMV_STRETCH=1280x960 krmv-stretch %command%"; fi ;;
-      "Resolution to"*)
-        r="$(printf '1280x960\n1440x1080\n1600x1200\n1024x768\n1920x1440\n1280x1024\ncustom...\n' | menu "Resolution" "The size the game renders at")" || continue
-        case "$r" in custom*) r="$(printf '' | rofi -dmenu -p "WxH" -mesg "e.g. 1440x1080")" || continue ;; esac
-        printf '%s' "$r" | grep -Eq '^[0-9]{3,5}x[0-9]{3,5}$' || { note "Use the form 1440x1080"; continue; }
-        sput width "${r%x*}"; sput height "${r#*x}"; note "Stretch resolution: $r" ;;
-      "Copy"*)
-        printf '%s' 'krmv-stretch %command%' | wl-copy 2>/dev/null
-        note "Copied: krmv-stretch %command%  (paste it into the game's Steam Launch Options, once)" ;;
-      *) return ;;
-    esac
-  done
-}
-
-reset_all() {
-  ok="$(printf 'No\nYes, reset all screens\n' | menu "Reset" "Back to each screen's preferred mode, scale 1")" || return
-  case "$ok" in Yes*) rm -f "$FILE"; hyprctl eval 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })' >/dev/null 2>&1; note "Display settings reset" ;; esac
-}
-
-main_menu() {
-  while :; do
-    pick="$(printf 'Resolution and refresh rate\nScale (size of everything)\nRotation\nPosition (several screens)\nMirror a screen\nStretched resolution for games (gamescope)\nReset all display settings\n' | menu "Display" "Changes can be undone: you get 12 seconds to confirm.")" || return 0
-    case "$pick" in
-      Reset*) reset_all; continue ;;
-      Stretched*) stretch_menu; continue ;;
-    esac
-    name="$(pick_monitor)" || continue
-    case "$pick" in
-      Resolution*) resolution_menu "$name" ;;
-      Scale*)      scale_menu "$name" ;;
-      Rotation*)   rotation_menu "$name" ;;
-      Position*)   position_menu "$name" ;;
-      Mirror*)     mirror_menu "$name" ;;
-      *) return 0 ;;
-    esac
-  done
+# mode <internal|mirror|extend|external>: the four choices of the Fn display key, built from your saved screens and applied + saved
+mode() {
+  cur="$(json)"
+  n="$(printf '%s' "$cur" | jq 'length')"
+  [ "${n:-0}" -ge 2 ] 2>/dev/null || { echo "Only one screen is connected"; return 1; }
+  lines="$(printf '%s' "$cur" | jq -r --arg mode "$1" "$JQDEFS"'
+    def lw: (if (.transform % 2) == 1 then .h else .w end) / .scale | round;
+    def lh: (if (.transform % 2) == 1 then .w else .h end) / .scale | round;
+    (map(select(.internal)) | .[0].name) as $i0
+    | (if $i0 then $i0 else .[0].name end) as $int
+    | (map(select(.name == $int)) | .[0]) as $im
+    | map(
+        if .name == $int then .enabled = ($mode != "external") | .mirror = "" | (if $mode == "external" then . else .x = 0 | .y = 0 end)
+        else .enabled = ($mode != "internal") | .mirror = (if $mode == "mirror" then $int else "" end)
+        end)
+    # extend: a screen that has no place of its own next to the laptop screen goes to its right
+    | (if $mode == "extend" then
+         . as $all | reduce range(0; length) as $k ($all;
+           if .[$k].name == $int then . else
+             .[$k] as $e | ($im | lw) as $iw | ($im | lh) as $ih
+             | if ($e.x < $iw and $e.x + ($e | lw) > 0 and $e.y < $ih and $e.y + ($e | lh) > 0)                 # overlaps the laptop screen
+                  or ([ .[] | select(.name != $e.name and .enabled and .mirror == "") | select(
+                        (.x + lw == $e.x or $e.x + ($e | lw) == .x) and .y < $e.y + ($e | lh) and $e.y < .y + lh
+                        or (.y + lh == $e.y or $e.y + ($e | lh) == .y) and .x < $e.x + ($e | lw) and $e.x < .x + lw) ] | length) == 0
+               then .[$k].x = ([ .[] | select(.name != $e.name and .enabled and .mirror == "") | .x + lw ] | max) | .[$k].y = 0
+               else . end
+           end)
+       else . end)
+    | .[] | line')"
+  tmp="$(mktemp)"; printf '%s\n' "$lines" > "$tmp"
+  if eval_file "$tmp"; then merge "$tmp"; rm -f "$tmp"; echo ok; else rm -f "$tmp"; return 1; fi
 }
 
 case "${1:-menu}" in
-  menu) main_menu ;;
-  get)  current_record "$2" ;;                 # for the Settings app: the saved/live line of one screen
-  live) apply_record "$2" ;;                   # apply a line without saving it
-  save) save_record "$2" ;;                    # keep a line for the next login
-  *) echo "Usage: $0 [menu]"; exit 1 ;;
+  json)    json ;;
+  records) records ;;
+  apply)   apply "$2" ;;
+  keep)
+    if [ -f "$TRY.reset" ]; then rm -f "$FILE" "$STATE/display-mode.tsv" "$TRY.reset" "$TRY"
+    elif [ -f "$TRY" ]; then merge "$TRY"; rm -f "$TRY"; fi
+    echo ok ;;
+  revert)
+    rm -f "$TRY" "$TRY.reset"
+    [ -s "$PREV" ] && eval_file "$PREV"
+    echo ok ;;
+  reset)
+    lines="$(json | jq -r '[.[] | select(.modes | length > 0)] | to_entries | .[] | [ .value.name, "preferred", (if .key == 0 then "0x0" else "auto-right" end), "1", "0", "", "1", "", "8", "" ] | join("\t")')"
+    apply "$lines" && touch "$TRY.reset" ;;
+  mode)    mode "$2" ;;
+  menu)    qs -p "$HOME/.config/hypr/theme/quickshell/shell.qml" ipc call settings openPage 0 >/dev/null 2>&1 \
+             || notify-send "Display" "Open Settings (SUPER + I) > Display" 2>/dev/null ;;
+  *) echo "Usage: $0 json | records | apply <lines> | keep | revert | reset | mode <internal|mirror|extend|external> | menu"; exit 1 ;;
 esac

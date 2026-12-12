@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
@@ -727,6 +728,7 @@ ShellRoot {
     // The Settings app (SUPER + I): sidebar with pages, backend is scripts/settings-api.sh
     property bool settingsOpen: false
     SettingsApp {
+        id: settingsApp
         visible: root.settingsOpen
         theme: root.theme
         hasBattery: root.hasBatt
@@ -738,10 +740,43 @@ ShellRoot {
         onMoveWidgetsRequested: { root.settingsOpen = false; root.moveMode = true }
         onAppearanceChanged: cfg => root.applyConfig(cfg)
         onTouchpadNaturalChanged: on => root.tpNatural = on
+        onIdentifyScreens: { root.identifying = true; identifyTimer.restart() }
+    }
+    // Settings > Display > Identify: the name of every screen, big, in its middle for a few seconds
+    property bool identifying: false
+    Timer { id: identifyTimer; interval: 3000; onTriggered: root.identifying = false }
+    Variants {
+        model: Quickshell.screens
+        delegate: Component {
+            PanelWindow {
+                required property var modelData
+                screen: modelData
+                visible: root.identifying
+                implicitWidth: 420; implicitHeight: 150
+                exclusionMode: ExclusionMode.Ignore
+                WlrLayershell.layer: WlrLayer.Overlay
+                WlrLayershell.namespace: "krmv-identify"
+                color: "transparent"
+                Rectangle {
+                    anchors.fill: parent
+                    color: root.theme.surface
+                    border.width: 2; border.color: root.theme.icon
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name; color: root.theme.bright; font.bold: true
+                               font.family: root.theme.font; font.pixelSize: 48 }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: (modelData.model || "") + "   " + modelData.width + " \u00d7 " + modelData.height
+                               color: root.theme.dim; font.family: root.theme.font; font.pixelSize: 16 }
+                    }
+                }
+            }
+        }
     }
     IpcHandler {
         target: "settings"
         function open(): void { root.settingsOpen = true }
+        function openPage(page: int): void { settingsApp.page = page; root.settingsOpen = true }
         function close(): void { root.settingsOpen = false }
         function toggle(): void { root.settingsOpen = !root.settingsOpen }
     }
