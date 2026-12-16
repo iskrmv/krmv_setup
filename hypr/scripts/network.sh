@@ -14,7 +14,9 @@ note() { notify-send "Network" "$1" 2>/dev/null; }
 rofi_msg() { rofi -e "$1" 2>/dev/null || note "$1"; }
 
 # Privileged helper: from a menu there is no terminal for a sudo prompt, so use the polkit dialog.
+# Without a password first (the polkit rule from install.sh allows network changes); a dialog only if that is not enough.
 priv() {
+  "$@" 2>/dev/null && return 0
   if [ ! -t 0 ] && command -v pkexec >/dev/null 2>&1; then pkexec "$@"; else sudo "$@"; fi
 }
 

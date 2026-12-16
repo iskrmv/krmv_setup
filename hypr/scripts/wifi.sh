@@ -13,6 +13,8 @@
 #   wifi.sh airplane on|off|state   airplane mode: Wi-Fi, mobile data and Bluetooth off; off again = back to how they were
 #   wifi.sh diagnose            writes wifi-diagnose.txt (Wi-Fi card, driver, what happened before the last freeze)
 #
+# No password window ever: install.sh adds a polkit rule that lets you change Wi-Fi / VPN settings, and the Wi-Fi password is only
+# ever typed in the bar's panel or in Settings (a wrong one shows a message there, never a separate dialog).
 # Every nmcli call has a time limit, so nothing here can hang Settings or the bar. A new "join" stops an older one
 # that is still waiting (click network A, then B: B wins).
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
@@ -143,8 +145,8 @@ case "$1" in
   list)    list "$2" ;;
   join)    join "$2" "$3" ;;
   down)    nm connection down uuid "$2" >/dev/null; echo ok ;;
-  forget)  nm connection delete uuid "$2" >/dev/null || pkexec nmcli connection delete uuid "$2" >/dev/null 2>&1; echo ok ;;
-  auto)    nm connection modify uuid "$2" connection.autoconnect "$3" >/dev/null || pkexec nmcli connection modify uuid "$2" connection.autoconnect "$3" >/dev/null 2>&1; echo ok ;;
+  forget)  nm connection delete uuid "$2" >/dev/null; echo ok ;;
+  auto)    nm connection modify uuid "$2" connection.autoconnect "$3" >/dev/null; echo ok ;;
   power)   nm radio wifi "$2" >/dev/null; echo ok ;;
   radio)   [ "$(nm radio wifi)" = enabled ] && echo on || echo off ;;
   airplane) airplane "$2" ;;

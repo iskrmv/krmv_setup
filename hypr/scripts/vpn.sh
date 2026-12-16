@@ -59,6 +59,6 @@ case "${1:-list}" in
   down)   timeout 20 nmcli connection down uuid "$2" >/dev/null 2>&1; answer true "Disconnected" ;;
   files)  files ;;
   import) import "$2" ;;
-  delete) timeout 10 nmcli connection delete uuid "$2" >/dev/null 2>&1 || pkexec nmcli connection delete uuid "$2" >/dev/null 2>&1; answer true "Removed" ;;
+  delete) timeout 10 nmcli connection delete uuid "$2" >/dev/null 2>&1; answer true "Removed" ;;
   *) echo "Usage: $0 list | up <uuid> | down <uuid> | files | import <file> | delete <uuid>"; exit 1 ;;
 esac

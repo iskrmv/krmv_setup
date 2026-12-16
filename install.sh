@@ -346,6 +346,20 @@ systemctl --user daemon-reload 2>/dev/null || true
 # the bar has its own themed polkit dialog now; the stock agent must not grab the polkit slot first
 systemctl --user disable --now hyprpolkitagent.service 2>/dev/null || true
 pkill -x hyprpolkitagent 2>/dev/null || true
+# Wi-Fi / VPN / network changes never ask for a password (no password window at all, not even after a wrong Wi-Fi password):
+# NetworkManager's actions are allowed for you while you sit at this computer (local, active session). Nothing else is allowed.
+tmp_pk="$(mktemp)"
+cat > "$tmp_pk" <<PKEOF
+// krmv-setup: $(id -un) may change network settings (Wi-Fi, VPN, airplane mode) without a password, at this computer only.
+polkit.addRule(function (action, subject) {
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 &&
+        subject.user === "$(id -un)" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+PKEOF
+sudo install -Dm644 -o root -g root "$tmp_pk" /etc/polkit-1/rules.d/50-krmv-networkmanager.rules || warn "Could not add the network polkit rule: Wi-Fi changes may ask for your password"
+rm -f "$tmp_pk"
 # session-wide theme variables, also for the polkit password dialog (it is started by systemd, not by Hyprland)
 mkdir -p "$CFG/environment.d"
 cat > "$CFG/environment.d/10-krmv-theme.conf" <<'ENVEOF'
