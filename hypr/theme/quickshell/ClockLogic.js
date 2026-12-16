@@ -32,13 +32,23 @@ function fmtStopwatch(ms) {
     return (h > 0 ? h + ":" + pad(m) : pad(m)) + ":" + pad(s) + "." + tenth
 }
 
-// "7:5" -> "07:05", "0730" -> "07:30", "25:00" -> "" (invalid)
+// Alarm times typed in any common way -> "HH:MM" ("" = invalid):
+//   "7" -> 07:00, "730" / "0730" / "7:30" / "7.30" -> 07:30, "7pm" / "7:30 pm" -> 19:00 / 19:30, "12am" -> 00:00
 function normTime(text) {
-    const t = String(text || "").trim()
+    let t = String(text || "").trim().toLowerCase().replace(/\s+/g, "")
+    let ap = ""
+    const am = t.match(/^(.*?)(am|pm|a|p)$/)
+    if (am) { t = am[1]; ap = am[2][0] }
+    let h, mi
     let m = t.match(/^(\d{1,2})[:.](\d{1,2})$/)
-    if (!m) m = t.match(/^(\d{2})(\d{2})$/)
-    if (!m) return ""
-    const h = parseInt(m[1], 10), mi = parseInt(m[2], 10)
+    if (m) { h = +m[1]; mi = +m[2] }
+    else if ((m = t.match(/^(\d{1,2})$/))) { h = +m[1]; mi = 0 }
+    else if ((m = t.match(/^(\d{1,2})(\d{2})$/))) { h = +m[1]; mi = +m[2] }
+    else return ""
+    if (ap !== "") {
+        if (h < 1 || h > 12) return ""
+        h = (h % 12) + (ap === "p" ? 12 : 0)
+    }
     if (h > 23 || mi > 59) return ""
     return pad(h) + ":" + pad(mi)
 }
@@ -52,19 +62,27 @@ function daysText(days) {
     return days.slice().sort((a, b) => a - b).map(dayName).join(" ")
 }
 
-// Should this alarm ring at `date`? lastKey is the "date + time" it last rang at (so it rings once per minute).
-function alarmDue(alarm, date, lastKey) {
-    if (!alarm.enabled) return false
-    const hhmm = pad(date.getHours()) + ":" + pad(date.getMinutes())
-    if (alarm.time !== hhmm) return false
-    const wd = date.getDay() === 0 ? 7 : date.getDay()
-    if (alarm.days && alarm.days.length > 0 && alarm.days.indexOf(wd) < 0) return false
-    const key = date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate() + " " + hhmm
-    return lastKey !== key
+// The moment (ms) this alarm should have rung in (fromMs, toMs], or -1. Used every second, and after the laptop slept:
+// an alarm whose minute passed while it was asleep still rings when it wakes up (if it is not older than the window).
+function dueBetween(alarm, fromMs, toMs) {
+    if (!alarm.enabled) return -1
+    const parts = alarm.time.split(":")
+    const end = new Date(toMs)
+    for (let back = 0; back <= 1; back++) {                    // today and yesterday (a window that crosses midnight)
+        const d = new Date(end.getFullYear(), end.getMonth(), end.getDate() - back, +parts[0], +parts[1], 0)
+        const t = d.getTime()
+        if (t <= fromMs || t > toMs) continue
+        const wd = d.getDay() === 0 ? 7 : d.getDay()
+        if (alarm.days && alarm.days.length > 0 && alarm.days.indexOf(wd) < 0) continue
+        return t
+    }
+    return -1
 }
 function alarmKey(date) {
     return date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate() + " " + pad(date.getHours()) + ":" + pad(date.getMinutes())
 }
+// 14:32 for a timestamp
+function hhmm(ms) { const d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()) }
 
 // "in 7 h 30 min" for the next enabled alarm
 function nextAlarmText(alarms, now) {

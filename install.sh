@@ -273,14 +273,17 @@ if command -v xdg-mime >/dev/null 2>&1; then
   done
 fi
 
-# "Settings" and "Clock" show up in the app launcher (type settings, clock, timer or alarm in rofi)
+# "Settings" and "Clock" show up in the app launcher (type settings, clock, timer or alarm in rofi), with their own icons
+install -Dm644 "$HERE/hypr/theme/icons/krmv-clock.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/krmv-clock.svg"
+install -Dm644 "$HERE/hypr/theme/icons/krmv-settings.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/krmv-settings.svg"
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -qtf "$HOME/.local/share/icons/hicolor" 2>/dev/null
 printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Settings' 'Comment=Display, network, sound, input, widgets, privacy and more' \
-  "Exec=sh $CFG/hypr/scripts/settings.sh" 'Icon=preferences-system' 'Terminal=false' 'Categories=Settings;' \
+  "Exec=sh $CFG/hypr/scripts/settings.sh" 'Icon=krmv-settings' 'Terminal=false' 'Categories=Settings;' \
   'Keywords=settings;preferences;default apps;shortcuts;keyboard;widgets;night mode;' \
   > "$HOME/.local/share/applications/krmv-settings.desktop"
-printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Clock' 'Comment=Timer, alarm and stopwatch' \
-  "Exec=qs -p $CFG/hypr/theme/quickshell/shell.qml ipc call widgets clock" 'Icon=preferences-system-time' 'Terminal=false' 'Categories=Utility;' \
-  'Keywords=clock;timer;alarm;stopwatch;' \
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Clock' 'Comment=Alarms, timer, stopwatch and reminders' \
+  "Exec=qs -p $CFG/hypr/theme/quickshell/shell.qml ipc call widgets clock" 'Icon=krmv-clock' 'Terminal=false' 'Categories=Utility;Clock;' \
+  'Keywords=clock;timer;alarm;stopwatch;reminder;calendar;' \
   > "$HOME/.local/share/applications/krmv-clock.desktop"
 
 # ------------------------------------------------------------------ 3. kitty / rofi / hyprlock / dark mode

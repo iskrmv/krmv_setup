@@ -437,8 +437,12 @@ ShellRoot {
     function togglePanel(name) {
         if (openPanel === name) { closePanel(); return }
         if (closedName === name && Date.now() - closedAt < 400) return   // the outside click was on this very icon
+        panelScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
         openPanel = name
     }
+    // a panel (Wi-Fi, Bluetooth, clock) opens only on the screen you are on, not on every screen at once
+    property string panelScreen: ""
+    function onPanelScreen(scr) { return panelScreen === "" || !scr || scr.name === panelScreen }
 
     // ---- Keyboard layout indicator (EN / RU), updated by Hyprland events ----
     property string kbLayout: "EN"
@@ -1148,7 +1152,7 @@ Right-click: add / remove layouts"
                 theme: root.theme
                 wifiOn: root.wifiOn
                 ethernet: root.ethUp
-                visible: root.openPanel === "wifi"
+                visible: root.openPanel === "wifi" && root.onPanelScreen(scope.modelData)
                 onCloseRequested: root.closePanel()
                 onPowerChanged: on => root.wifiOn = on
             }
@@ -1157,7 +1161,7 @@ Right-click: add / remove layouts"
                 screen: scope.modelData
                 theme: root.theme
                 engine: clockEngine
-                visible: root.openPanel === "clock"
+                visible: root.openPanel === "clock" && root.onPanelScreen(scope.modelData)
                 onCloseRequested: root.closePanel()
             }
 
@@ -1172,7 +1176,7 @@ Right-click: add / remove layouts"
                 screen: scope.modelData
                 theme: root.theme
                 btOn: root.btOn
-                visible: root.openPanel === "bt"
+                visible: root.openPanel === "bt" && root.onPanelScreen(scope.modelData)
                 onCloseRequested: root.closePanel()
                 onPowerChanged: on => root.btOn = on
             }

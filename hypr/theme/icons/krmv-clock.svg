@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- krmv-setup clock app icon (Tokyo Night, square corners) -->
+  <rect x="4" y="4" width="120" height="120" fill="#1a1b26" stroke="#7dcfff" stroke-width="4"/>
+  <circle cx="64" cy="64" r="44" fill="#24283b" stroke="#c0caf5" stroke-width="5"/>
+  <g stroke="#565f89" stroke-width="4" stroke-linecap="square">
+    <line x1="64" y1="26" x2="64" y2="33"/><line x1="102" y1="64" x2="95" y2="64"/>
+    <line x1="64" y1="102" x2="64" y2="95"/><line x1="26" y1="64" x2="33" y2="64"/>
+  </g>
+  <line x1="64" y1="64" x2="64" y2="38" stroke="#c0caf5" stroke-width="6" stroke-linecap="square"/>
+  <line x1="64" y1="64" x2="84" y2="74" stroke="#7dcfff" stroke-width="5" stroke-linecap="square"/>
+  <rect x="59" y="59" width="10" height="10" fill="#7dcfff"/>
+</svg>

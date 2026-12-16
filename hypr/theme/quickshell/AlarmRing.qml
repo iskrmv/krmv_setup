@@ -1,20 +1,23 @@
-// AlarmRing.qml - the window that appears when a timer ends or an alarm rings. Enter / Esc dismiss, S snoozes 5 minutes.
+// AlarmRing.qml - the window that appears when a timer ends or an alarm rings, on the screen you are using.
+// Enter / Esc dismiss, S snoozes (as long as chosen in the clock's Alarm tab). It takes the keyboard only while it rings.
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 PanelWindow {
     id: ring
     required property var theme
     required property var engine
 
-    screen: Quickshell.screens[0]
+    screen: { const f = Hyprland.focusedMonitor; for (const s of Quickshell.screens) if (f && s.name === f.name) return s; return Quickshell.screens[0] }
     visible: engine.ringing
     WlrLayershell.layer: WlrLayer.Overlay
-    focusable: true
+    WlrLayershell.keyboardFocus: engine.ringing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    exclusionMode: ExclusionMode.Ignore
     implicitWidth: 400
-    implicitHeight: 210
+    implicitHeight: 220
     color: "transparent"
 
     Shortcut { sequence: "Escape"; onActivated: ring.engine.dismiss() }
@@ -33,7 +36,7 @@ PanelWindow {
 
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                text: ring.engine.ringKind === "timer" ? "\uf017" : "\uf0f3"
+                text: ring.engine.ringKind === "timer" ? "\uf252" : "\uf0f3"
                 color: ring.theme.icon
                 font.family: ring.theme.font; font.pixelSize: 40
                 SequentialAnimation on opacity {
@@ -60,7 +63,7 @@ PanelWindow {
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 12
-                PanelButton { theme: ring.theme; text: "Snooze 5 min (S)"; visible: ring.engine.ringKind === "alarm"; onClicked: ring.engine.snooze() }
+                PanelButton { theme: ring.theme; text: "Snooze " + ring.engine.snoozeMin + " min (S)"; visible: ring.engine.ringKind === "alarm"; onClicked: ring.engine.snooze() }
                 PanelButton { theme: ring.theme; text: "Dismiss (Enter)"; accent: true; onClicked: ring.engine.dismiss() }
             }
         }
