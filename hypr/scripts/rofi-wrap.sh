@@ -4,6 +4,7 @@
 # and rofi cannot tell a touchpad from a mouse. So while a rofi window is open the touchpad uses normal
 # scrolling (a regular mouse is never affected) and the touchpad goes back to YOUR setting when rofi closes
 # (Settings > Input > Touchpad > Natural scrolling, saved in input.conf). If you keep natural scrolling off, nothing is touched at all.
+# It also opens rofi on the screen you are using (the focused monitor), unless a -monitor is given.
 REAL=/usr/bin/rofi
 [ -x "$REAL" ] || REAL="$(command -v -p rofi 2>/dev/null)"
 case " $* " in
@@ -25,7 +26,13 @@ restore() {
   fi
 }
 trap 'restore' EXIT HUP INT TERM
-"$REAL" "$@"
+# the focused screen (Hyprland), by name: rofi on Wayland picks the output with that name
+mon=""
+case " $* " in
+  *" -monitor "*) ;;
+  *) command -v hyprctl >/dev/null 2>&1 && mon="$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused) | .name' 2>/dev/null | head -n1)" ;;
+esac
+if [ -n "$mon" ]; then "$REAL" -monitor "$mon" "$@"; else "$REAL" "$@"; fi
 rc=$?
 restore
 exit $rc
