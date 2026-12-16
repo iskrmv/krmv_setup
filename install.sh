@@ -148,20 +148,31 @@ install_arithmetic() {
 if [ -z "${SKIP_PACKAGES:-}" ]; then install_arithmetic; fi
 
 # ------------------------------------------------------------------ 1b2. net-merge
-# https://github.com/rohit267/net-merge - uses Wi-Fi + a phone (USB tethering) or Ethernet at the same time.
+# https://github.com/net-merge/net-merge (was rohit267/net-merge) - uses Wi-Fi + a phone (USB tethering) or Ethernet at the same time.
 # Installed from the project's release tarball (no extra pacman repository, no partial upgrade); setcap lets it run without root.
-# Start / stop it in Settings > Network. Its tray menu has "Start at sign-in". Re-run this installer to update it.
+# An older version is UPDATED here (versions before 0.4.4 leaked memory for hours and lost an adapter that came back).
+# Start / stop / update it in Settings > Network; scripts/netmerge.sh keeps it running and limits its memory.
 install_net_merge() {
-  if command -v net-merge >/dev/null 2>&1; then echo "net-merge is already installed - skipping"; return 0; fi
-  say "Installing net-merge (Wi-Fi + phone / Ethernet at the same time)"
-  local tmp arch
+  local tmp arch have latest url
+  have="$(net-merge version 2>/dev/null | awk '{ v = $NF; sub(/^v/, "", v); print v }')"
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' --max-time 15 https://github.com/net-merge/net-merge/releases/latest 2>/dev/null)"
+  latest="${url##*/tag/}"; latest="${latest#v}"
+  if [ -n "$have" ]; then
+    if [ -z "$latest" ] || [ "$have" = "$latest" ] || [ "$(printf '%s\n%s\n' "$have" "$latest" | sort -V | tail -n1)" = "$have" ]; then
+      echo "net-merge $have is up to date - skipping"; return 0
+    fi
+    say "Updating net-merge $have -> $latest"
+  else
+    say "Installing net-merge (Wi-Fi + phone / Ethernet at the same time)"
+  fi
   tmp="$(mktemp -d)"; arch="$(uname -m)"
-  if curl -fsSL "https://github.com/rohit267/net-merge/releases/latest/download/net-merge-linux-${arch}.tar.gz" | tar -xz -C "$tmp" net-merge \
+  if curl -fsSL "https://github.com/net-merge/net-merge/releases/latest/download/net-merge-linux-${arch}.tar.gz" | tar -xz -C "$tmp" net-merge \
+     && { pkill -x net-merge 2>/dev/null; true; } \
      && sudo install -m 755 "$tmp/net-merge" /usr/local/bin/net-merge \
      && sudo setcap cap_net_admin,cap_net_raw+ep /usr/local/bin/net-merge; then
-    echo "net-merge is installed. Switch it on in Settings > Network."
+    echo "net-merge $(net-merge version 2>/dev/null | awk '{print $NF}') is installed. Switch it on in Settings > Network."
   else
-    warn "Could not install net-merge - see https://github.com/rohit267/net-merge#install"
+    warn "Could not install net-merge - see https://github.com/net-merge/net-merge#install"
   fi
   rm -rf "$tmp"
 }
@@ -500,6 +511,26 @@ fi
 # Default apps for kinds of files that have none yet: text in Neovim (opened in the terminal), video / music in mpv, images in
 # swayimg, PDFs in zathura. What you chose yourself in Settings > Apps is never changed.
 sh "$CFG/hypr/scripts/settings.sh" apps-init || true
+
+# ------------------------------------------------------------------ phone + USB drives (Settings > Devices)
+# /home/Phone: where the phone's files appear (yours, so the phone can be mounted without a password).
+# /home/Usb: one folder per USB drive inside. It belongs to root: only /usr/local/bin/krmv-usb mounts there (it checks that it is
+# a USB drive and a folder in /home/Usb, nothing else), and a sudo rule lets you run exactly that program without a password.
+say "Setting up /home/Phone and /home/Usb"
+sudo install -d -o "$(id -u)" -g "$(id -g)" -m 755 /home/Phone
+sudo install -d -o root -g root -m 755 /home/Usb
+sudo install -Dm755 -o root -g root "$HERE/hypr/scripts/krmv-usb" /usr/local/bin/krmv-usb
+tmp_rule="$(mktemp)"
+printf '%s\n' "# krmv-setup: mount / unmount USB drives in /home/Usb without a password (the program checks what it is given)" \
+  "$(id -un) ALL=(root) NOPASSWD: /usr/local/bin/krmv-usb" > "$tmp_rule"
+if sudo visudo -cf "$tmp_rule" >/dev/null; then sudo install -m 440 -o root -g root "$tmp_rule" /etc/sudoers.d/krmv-usb
+else warn "Could not add the sudo rule for USB drives: mounting will ask for your password"; fi
+rm -f "$tmp_rule"
+# a new version of the phone / USB watchers: replace the running ones (only inside a Hyprland session)
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+  sh "$CFG/hypr/scripts/phone-mount.sh" restart >/dev/null 2>&1 || true
+  sh "$CFG/hypr/scripts/usb-mount.sh" restart >/dev/null 2>&1 || true
+fi
 
 # ------------------------------------------------------------------ appearance
 # The installed copies above are the defaults again: put back the font and cursor chosen in Settings > Appearance (the first

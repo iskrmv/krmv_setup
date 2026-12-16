@@ -1,0 +1,83 @@
+#!/bin/sh
+# krmv-usb - the only part of the USB automount that runs as root. Installed as /usr/local/bin/krmv-usb (owned by root);
+# install.sh adds a sudo rule so you (the user who ran install.sh) can run exactly this program without a password.
+# It therefore checks everything it is given and only ever does two things:
+#   krmv-usb mount  <device> <folder>   mount a USB partition (/dev/sdb1 ...) in /home/Usb/<name>
+#   krmv-usb umount <folder>            unmount a USB drive mounted in /home/Usb/<name>, remove the empty folder
+# Nothing else: no other devices (internal disks are refused), no other places, no other options.
+# /home/Usb itself belongs to root (made here), so nobody can swap a folder in it for a link to /etc or similar.
+# (The "~/Usb" choice in Settings is a link in your home folder that points here.)
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+die() { echo "krmv-usb: $*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "must run as root (sudo krmv-usb ...)"
+uid="${SUDO_UID:-${PKEXEC_UID:-}}"
+case "$uid" in ''|*[!0-9]*) die "run it with sudo or pkexec" ;; esac
+[ "$uid" -ge 1000 ] || die "not for system users"
+user_home="$(getent passwd "$uid" | cut -d: -f6)"
+gid="$(getent passwd "$uid" | cut -d: -f4)"
+[ -n "$user_home" ] && [ -n "$gid" ] || die "unknown user $uid"
+
+# the folder must be exactly /home/Usb/<name>, name = letters, digits, space . _ -
+BASE=/home/Usb
+check_folder() {
+  case "$1" in "$BASE"/*) ;; *) die "folder must be inside $BASE" ;; esac
+  name="${1#"$BASE"/}"
+  case "$name" in ''|*/*|.|..|.*) die "bad folder name" ;; esac
+  printf '%s' "$name" | grep -q '^[A-Za-z0-9 ._-]\{1,64\}$' || die "bad folder name"
+  if [ -L "$BASE" ] || { [ -e "$BASE" ] && [ ! -d "$BASE" ]; }; then die "$BASE is not a plain folder"; fi
+  [ -d "$BASE" ] || install -d -o root -g root -m 755 "$BASE"
+  [ "$(stat -c %u "$BASE")" = 0 ] || { chown root:root "$BASE" && chmod 755 "$BASE"; } || die "$BASE must belong to root"
+  [ "$(stat -c %u /home)" = 0 ] || die "/home must belong to root"
+}
+
+# a partition (or a whole disk without partitions) on a USB-connected disk
+check_device() {
+  d="$1"
+  case "$d" in /dev/sd[a-z]|/dev/sd[a-z][0-9]|/dev/sd[a-z][0-9][0-9]|/dev/sd[a-z][a-z]|/dev/sd[a-z][a-z][0-9]|/dev/mmcblk[0-9]p[0-9]|/dev/mmcblk[0-9]) ;;
+    *) die "not a USB drive name: $d" ;; esac
+  [ -b "$d" ] && [ ! -L "$d" ] || die "no such device: $d"
+  n="${d#/dev/}"
+  tran="$(lsblk -dno TRAN "/dev/$(lsblk -no PKNAME "$d" 2>/dev/null | head -n1)" 2>/dev/null)"
+  [ -n "$tran" ] || tran="$(lsblk -dno TRAN "$d" 2>/dev/null)"
+  real="$(readlink -f "/sys/class/block/$n")"
+  case "$tran:$real" in usb:*|*:*/usb[0-9]*) ;; *) die "$d is not connected over USB" ;; esac
+  findmnt -rno TARGET -S "$d" >/dev/null 2>&1 && die "$d is already mounted"
+  awk -v d="$d" '$1 == d { f = 1 } END { exit !f }' /etc/fstab 2>/dev/null && die "$d is in /etc/fstab"
+}
+
+case "${1:-}" in
+  mount)
+    [ $# = 3 ] || die "usage: krmv-usb mount <device> <folder>"
+    check_device "$2"; check_folder "$3"
+    fs="$(blkid -o value -s TYPE "$2" 2>/dev/null)"
+    case "$fs" in
+      vfat|exfat) opts="uid=$uid,gid=$gid,fmask=0133,dmask=0022,utf8" ;;      # FAT has no owners: make the files yours
+      ntfs|ntfs3) fs=ntfs3; opts="uid=$uid,gid=$gid,fmask=0133,dmask=0022,iocharset=utf8" ;;
+      ext2|ext3|ext4|btrfs|xfs|f2fs) opts="" ;;
+      iso9660|udf) opts="ro" ;;
+      *) die "unknown or no file system on $2 (${fs:-none})" ;;
+    esac
+    [ -e "$3" ] && [ ! -d "$3" ] && die "$3 exists and is not a folder"
+    [ -L "$3" ] && die "$3 is a link"
+    mkdir -p "$3" && chown "$uid:$gid" "$3"
+    if mount -t "$fs" -o "nosuid,nodev${opts:+,$opts}" "$2" "$3"; then
+      echo ok
+    else
+      rmdir "$3" 2>/dev/null; die "mount failed"
+    fi ;;
+  umount)
+    [ $# = 2 ] || die "usage: krmv-usb umount <folder>"
+    check_folder "$2"
+    src="$(findmnt -rno SOURCE -M "$2" 2>/dev/null)"
+    if [ -n "$src" ]; then
+      case "$src" in /dev/sd*|/dev/mmcblk*) ;; *) die "$2 is not a USB drive" ;; esac
+      sync
+      umount "$2" 2>/dev/null || { [ ! -b "$src" ] && umount -l "$2"; } || die "busy: a program is still using $2"
+    fi
+    rmdir "$2" 2>/dev/null
+    echo ok ;;
+  *) die "usage: krmv-usb mount <device> <folder> | umount <folder>" ;;
+esac

@@ -39,15 +39,20 @@ PanelWindow {
         spinTimer.restart()
         rescanProc.running = true
     }
+    // connecting goes through scripts/wifi.sh: a time limit on every step, and a click on another network
+    // while one is still connecting simply switches to the new one (no waiting, no frozen panel)
     function connectTo(ssid, pw) {
-        busy = true; status = "Connecting..."; lastPw = pw
+        busy = true; status = "Connecting to " + ssid + "..."; lastPw = pw
         connProc.ssid = ssid
-        connProc.command = pw !== "" ? ["nmcli", "dev", "wifi", "connect", ssid, "password", pw]
-                                     : ["nmcli", "dev", "wifi", "connect", ssid]
+        if (connProc.running) connProc.running = false
+        connProc.command = ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/wifi.sh", "join", ssid, pw]
         connProc.running = true
     }
     function pick(n) {
-        if (n.active) { connProc.ssid = n.ssid; lastPw = ""; connProc.command = ["nmcli", "connection", "down", "id", n.ssid]; connProc.running = true; return }
+        if (n.active) {
+            connProc.ssid = n.ssid; lastPw = ""; status = "Disconnecting..."
+            downProc.command = ["nmcli", "connection", "down", "id", n.ssid]; downProc.running = true; return
+        }
         const open = (n.security === "" || n.security === "--")
         if (open || saved.indexOf(n.ssid) >= 0) { selected = ""; connectTo(n.ssid, "") }
         else { selected = n.ssid; pw.text = ""; pw.forceActiveFocus() }
@@ -103,34 +108,24 @@ PanelWindow {
     Process {
         id: connProc
         property string ssid: ""
-        stdout: StdioCollector { id: connOut }
-        stderr: StdioCollector { id: connErr }
-        onExited: (code, st) => {
-            panel.busy = false
-            if (code === 0) { panel.status = "Connected to " + ssid; panel.selected = "" }
-            else {
-                const raw = (connErr.text || connOut.text).trim().split("\n")[0]
-                // NetworkManager reports a wrong password in many ways; all of them mean "ask again"
-                const badPw = /secrets were required|\(7\)|\(4\)|authentication|4-way|handshake|password|psk/i.test(raw)
-                if (badPw) {
-                    // the profile that was created (or saved earlier) holds the wrong password: remove it,
-                    // then let you type the password again right here
-                    cleanProc.command = ["nmcli", "connection", "delete", "id", ssid]
-                    cleanProc.running = true
-                    panel.status = "Error: wrong password for " + ssid + ". Type it again and press Enter."
-                    panel.selected = ssid
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "") return             // stopped because another network was clicked
+                let r = { ok: false, msg: "No answer from NetworkManager.", needPassword: false }
+                try { r = JSON.parse(text) } catch (e) {}
+                panel.busy = false
+                if (r.ok) { panel.status = r.msg; panel.selected = "" }
+                else if (r.needPassword) {
+                    panel.status = "Error: " + r.msg
+                    panel.selected = connProc.ssid
                     pw.text = ""
                     pw.forceActiveFocus()
-                } else if (/no network with ssid|not found/i.test(raw)) {
-                    panel.status = "Error: " + ssid + " is not in range right now."
-                } else {
-                    panel.status = "Error: could not connect to " + ssid + (raw !== "" ? " (" + raw + ")" : "")
-                }
+                } else panel.status = "Error: " + r.msg
+                panel.refresh()
             }
-            panel.refresh()
         }
     }
-    Process { id: cleanProc }   // removes the half-created profile after a wrong password
+    Process { id: downProc; onExited: { panel.status = ""; panel.refresh() } }
     Process { id: powerProc; onExited: refreshTimer.start() }
     Process { id: rescanProc; command: ["nmcli", "dev", "wifi", "rescan"]; onExited: panel.refresh() }
     Timer { id: spinTimer; interval: 1200; onTriggered: panel.spinHold = false }

@@ -8,7 +8,9 @@ hl.on("hyprland.start", function()
   hl.exec_cmd("blueman-applet")                                   -- bluetooth pairing agent (for PIN dialogs)
   hl.exec_cmd("hypridle")                                         -- locks the screen before sleep / lid close
   -- polkit password dialog: it is part of the Quickshell bar (theme/quickshell/PolkitDialog.qml), which falls back to hyprpolkitagent by itself
-  hl.exec_cmd("sh ~/.config/hypr/scripts/phone-mount.sh watch")       -- phones (MTP) are mounted in ~/Phone when plugged in
+  hl.exec_cmd("sh ~/.config/hypr/scripts/phone-mount.sh watch")       -- phones (MTP) are mounted in /home/Phone when plugged in
+  hl.exec_cmd("sh ~/.config/hypr/scripts/usb-mount.sh watch")         -- USB drives: /home/Usb (by themselves only if you switch it on in Settings > Devices)
+  hl.exec_cmd("sh ~/.config/hypr/scripts/netmerge.sh boot")           -- net-merge: started if "Start it when I log in" is on (Settings > Network)
   hl.exec_cmd("sh ~/.config/hypr/scripts/plug-sound.sh watch")        -- a short sound when the charger or a USB device is plugged in / unplugged
   hl.exec_cmd("sh ~/.config/hypr/scripts/appvol-daemon.sh")           -- per-app volumes are applied the moment a new sound stream opens
   hl.exec_cmd("sh ~/.config/hypr/scripts/mouse.sh restore")            -- flat mouse acceleration comes back if it was on

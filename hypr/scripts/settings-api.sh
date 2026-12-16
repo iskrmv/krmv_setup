@@ -2,7 +2,7 @@
 # Backend of the Settings app (theme/quickshell/SettingsApp.qml). The app only draws; this script reads and changes things.
 #   settings-api.sh state [page]          print what the app shows (for that page only; everything without a page), as one JSON object
 #   settings-api.sh <action> [arguments]  do one thing (toggle-night, toggle-mouse, polkit, stretch, dns, display, geo,
-#                                         location, phone, plug, layout, displaymode, appearance, netmerge, wifi, audio, open); the app asks for the state again afterwards
+#                                         location, phone, usb, plug, layout, displaymode, appearance, netmerge, wifi, audio, open); the app asks for the state again afterwards
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
 CFG="${HYPR_CFG:-$HOME/.config/hypr}"
 S="$CFG/scripts"
@@ -36,9 +36,7 @@ state() {
     [ "$sc_enabled" = 1 ] && st_on=true || st_on=false
     sw="$sc_width"; sh_="$sc_height"; [ -n "$sw" ] || { sw=1440; sh_=1080; }
     st_method="${sc_method:-wayland}"
-    monitors="$(hyprctl monitors -j 2>/dev/null | jq -c '[.[] | {name, make, model, width, height, x, y, transform,
-        rate: (.refreshRate * 100 | round / 100), scale: (.scale * 100 | round / 100),
-        modes: ([.availableModes[] | sub("Hz$"; "")] | reduce .[] as $m ([]; if index($m) then . else . + [$m] end))}]' 2>/dev/null)"
+    monitors="$(sh "$S/display.sh" json 2>/dev/null)"                     # every screen, also the ones that are off
     [ -n "$monitors" ] || monitors='[]'
     dm="$(sh "$S/display-mode.sh" state 2>/dev/null)"; screen_mode="${dm%% *}"; screens="${dm#* }"      # "<mode> <number of screens>"
     case "$screens" in ''|*[!0-9]*) screens=1 ;; esac
@@ -53,14 +51,8 @@ state() {
   fi
 
   if want 2; then                                                      # ---- Network
-    active="$(nmcli -t -f UUID connection show --active 2>/dev/null)"
-    # one awk instead of a few programs per saved network (the name can contain a colon: nmcli writes it as \:)
-    wifi="$(nmcli -t -f UUID,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,NAME connection show 2>/dev/null | awk -F: -v act="$active" '
-        BEGIN { n = split(act, a, "\n"); for (i = 1; i <= n; i++) on[a[i]] = 1 }
-        $2 ~ /wireless|wifi/ { name = $5; for (i = 6; i <= NF; i++) name = name ":" $i; gsub(/\\:/, ":", name)
-          printf "%s\t%s\t%s\t%d\t%s\n", $1, $3, $4, ($1 in on) ? 1 : 0, name }' |
-      jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {uuid: .[0], auto: (.[1] == "yes"), prio: (.[2] | tonumber? // 0), active: (.[3] == "1"), name: .[4]})' 2>/dev/null)"
-    [ -n "$wifi" ] || wifi='[]'
+    # the Wi-Fi list itself is loaded by the page with `wifi list` (wifi.sh), not every few seconds here
+    wifi_radio=false; [ "$(timeout 5 nmcli radio wifi 2>/dev/null)" = enabled ] && wifi_radio=true
     # DNS: read the drop-in file the `dns` command writes (instant); `dns status` is slow
     dns_on=false; dns_host=""
     if [ -r /etc/systemd/resolved.conf.d/90-dns-switch.conf ]; then
@@ -68,10 +60,9 @@ state() {
       dns_host="$(sed -n 's/^DNS=//p' /etc/systemd/resolved.conf.d/90-dns-switch.conf | head -n1 | tr ' ' '\n' | sed -n 's/^[^#]*#//p' | head -n1)"
       [ "$dns_host" = dns.adguard.com ] && dns_host=dns.adguard-dns.com
     fi
-    nm_inst=false; command -v net-merge >/dev/null 2>&1 && nm_inst=true
-    nm_run=false; pgrep -x net-merge >/dev/null 2>&1 && nm_run=true
-    add "$(jq -n -c --argjson wifi "$wifi" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" --argjson nmInst "$nm_inst" --argjson nmRun "$nm_run" \
-      '{wifi: $wifi, dnsOn: $dnsOn, dnsHost: $dnsHost, netMerge: {installed: $nmInst, running: $nmRun}}')"
+    netmerge="$(sh "$S/netmerge.sh" state 2>/dev/null)"; [ -n "$netmerge" ] || netmerge='{"installed":false}'
+    add "$(jq -n -c --argjson wifiRadio "$wifi_radio" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" --argjson nm "$netmerge" \
+      '{wifiRadio: $wifiRadio, dnsOn: $dnsOn, dnsHost: $dnsHost, netMerge: $nm}')"
   fi
 
   if want 3; then                                                      # ---- Sound
@@ -109,14 +100,20 @@ state() {
     [ -e "$STATE/polkit-stock" ] && classic=true || classic=false
     [ -e "$STATE/battery-warn-off" ] && bwarn=false || bwarn=true
     an_preset=; an_window=; an_workspace=; loadconf "$STATE/animations.conf" an_
+    add "$(jq -n -c --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "${an_preset:-sharp}" --arg awin "${an_window:-auto}" --arg aws "${an_workspace:-auto}" \
+      '{polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}}')"
+  fi
+
+  if want 10; then                                                     # ---- Devices (phone + USB drives)
     ps="$(sh "$S/phone-mount.sh" state 2>/dev/null)"                    # one call: <auto on|off> <mounted yes|no> <folder>
     pm_auto=false; [ "${ps%% *}" = on ] && pm_auto=true
     rest="${ps#* }"; pm_mounted=false; [ "${rest%% *}" = yes ] && pm_mounted=true
-    pm_dir="${rest#* }"; [ -n "$pm_dir" ] && [ "$pm_dir" != "$rest" ] || pm_dir="$HOME/Phone"
+    pm_dir="${rest#* }"; [ -n "$pm_dir" ] && [ "$pm_dir" != "$rest" ] || pm_dir=/home/Phone
     pm_tool=false; command -v jmtpfs >/dev/null 2>&1 && pm_tool=true
-    add "$(jq -n -c --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "${an_preset:-sharp}" --arg awin "${an_window:-auto}" --arg aws "${an_workspace:-auto}" \
-      --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" --arg pmDir "$pm_dir" \
-      '{polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}, phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool, dir: $pmDir}}')"
+    phones="$(sh "$S/phone-mount.sh" list 2>/dev/null)"; [ -n "$phones" ] || phones='[]'
+    usb="$(sh "$S/usb-mount.sh" state 2>/dev/null)"; [ -n "$usb" ] || usb='{"auto":false,"dir":"system","helper":false,"drives":[]}'
+    add "$(jq -n -c --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" --arg pmDir "$pm_dir" --argjson usb "$usb" --argjson phones "$phones" \
+      '{phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool, dir: $pmDir, list: $phones}, usb: $usb}')"
   fi
 
   printf '%s\n' "$out"
@@ -197,11 +194,17 @@ case "${1:-state}" in
       esac
       jq -n -c --arg msg "$msg" '{ok: false, msg: $msg}'
     fi ;;
-  phone)         # phone toggle | mount | umount | diagnose   (mount and diagnose can take a while: they run in the background)
+  phone)         # phone toggle | mount | umount [folder] | diagnose   (mount and diagnose can take a while: they run in the background)
     case "$2" in
       toggle) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 ;;
-      mount|umount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
+      mount|diagnose) sh "$S/phone-mount.sh" "$2" >/dev/null 2>&1 & ;;
+      umount) sh "$S/phone-mount.sh" umount "$3" >/dev/null 2>&1 & ;;
       setdir) sh "$S/phone-mount.sh" setdir "$3" >/dev/null 2>&1 & ;;                 # asks for the password once for /home/Phone
+    esac ;;
+  usb)           # usb mount <dev|all> | umount <dev|folder|all> | auto on|off | setdir system|home   (scripts/usb-mount.sh)
+    case "$2" in
+      mount|umount) sh "$S/usb-mount.sh" "$2" "${3:-all}" >/dev/null 2>&1 ;;
+      auto|setdir)  sh "$S/usb-mount.sh" "$2" "$3" >/dev/null 2>&1 ;;
     esac ;;
   displaymode)   # displaymode internal|mirror|extend|external|cycle   (see display-mode.sh; the Fn display key does "cycle")
     sh "$S/display-mode.sh" "$2" >/dev/null 2>&1 ;;
@@ -222,13 +225,9 @@ case "${1:-state}" in
              && { a=/usr/lib/geoclue-2.0/demos/agent; pgrep -f "$a" >/dev/null 2>&1 || { [ -x "$a" ] && setsid "$a" >/dev/null 2>&1 & }; } \
              || notify-send "Location" "Could not switch the location service on." 2>/dev/null ;;
     esac ;;
-  netmerge)      # netmerge start | stop   (the tray program of net-merge: it combines Wi-Fi + phone / Ethernet)
-    command -v net-merge >/dev/null 2>&1 || exit 0
-    case "$2" in
-      start) if pgrep -x net-merge >/dev/null 2>&1; then net-merge on >/dev/null 2>&1; else setsid net-merge tray >/dev/null 2>&1 & fi ;;
-      stop)  net-merge quit >/dev/null 2>&1 ;;
-    esac ;;
-  display)       sh "$S/display.sh" "$2" "$3" ;;
+  netmerge)      # netmerge start | stop | update | autostart on|off   (scripts/netmerge.sh: Wi-Fi + phone / Ethernet together)
+    shift; sh "$S/netmerge.sh" "$@" ;;
+  display)       sh "$S/display.sh" "$2" "$3" ;;                         # json | apply <lines> | keep | revert | reset
   geo)           sh "$S/settings.sh" geo-set "$2" "$3" ;;
   apps)          case "$2" in list) sh "$S/settings.sh" apps-json ;; set) sh "$S/settings.sh" app-set "$3" "$4" ;; esac ;;
   mime)          case "$2" in list) sh "$S/settings.sh" mimes-json ;; find) sh "$S/settings.sh" mime-find "$3" ;; candidates) sh "$S/settings.sh" mime-candidates "$3" ;; set) sh "$S/settings.sh" mime-set "$3" "$4" ;; esac ;;
@@ -253,40 +252,8 @@ case "${1:-state}" in
       unblock) pkexec sh -c 'rm -f /etc/modprobe.d/krmv-camera-block.conf; modprobe uvcvideo' ;;
       portal)  flatpak permission-set devices camera "$3" "$4" ;;
     esac ;;
-  wifi)          # wifi connect <uuid> | forget <uuid> | auto <uuid> yes|no
-    case "$2" in
-      scan)
-        nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan yes 2>/dev/null | sed 's/\\:/\x01/g' \
-          | jq -R -s -c 'split("\n") | map(select(length > 0) | split(":") | {inUse: (.[0] == "*"), signal: (.[1] | tonumber? // 0), secure: (.[2] != ""), ssid: (.[3:] | join(":") | gsub("\u0001"; ":"))})
-                        | map(select(.ssid != "")) | group_by(.ssid) | map(max_by(.signal)) | sort_by(-.signal)' ;;
-      join)    # wifi join <ssid> <password>   prints {"ok":true|false,"msg":"..."}
-        ssid="$3"; pass="$4"
-        saved=0; nmcli -t -f NAME connection show 2>/dev/null | grep -qxF "$ssid" && saved=1
-        if [ "$saved" = 1 ]; then
-          [ -n "$pass" ] && nmcli connection modify id "$ssid" wifi-sec.psk "$pass" >/dev/null 2>&1
-          out="$(nmcli connection up id "$ssid" 2>&1)"; rc=$?
-        elif [ -n "$pass" ]; then
-          out="$(nmcli device wifi connect "$ssid" password "$pass" 2>&1)"; rc=$?
-        else
-          out="$(nmcli device wifi connect "$ssid" 2>&1)"; rc=$?
-        fi
-        if [ "$rc" = 0 ]; then
-          nmcli connection modify id "$ssid" connection.autoconnect yes >/dev/null 2>&1
-          jq -n -c '{ok: true, msg: "Connected"}'
-        else
-          # a profile that was just created with a wrong password must not stay behind
-          [ "$saved" = 0 ] && nmcli connection delete id "$ssid" >/dev/null 2>&1
-          case "$out" in
-            *[Ss]ecrets*|*"(7)"*|*"(4)"*|*assword*|*handshake*|*authentication*) msg="Wrong password. Try again." ;;
-            *"No network with SSID"*|*"not found"*) msg="That network is not in range right now." ;;
-            *) msg="Could not connect: $(printf '%s' "$out" | head -n1)" ;;
-          esac
-          jq -n -c --arg msg "$msg" '{ok: false, msg: $msg}'
-        fi ;;
-      connect) nmcli connection up uuid "$3" >/dev/null 2>&1 || notify-send "Wi-Fi" "Could not connect. Is the password still right?" ;;
-      forget)  nmcli connection delete uuid "$3" >/dev/null 2>&1 || pkexec nmcli connection delete uuid "$3" ;;
-      auto)    nmcli connection modify uuid "$3" connection.autoconnect "$4" >/dev/null 2>&1 || pkexec nmcli connection modify uuid "$3" connection.autoconnect "$4" ;;
-    esac ;;
+  wifi)          # wifi list [scan] | join <ssid> [password] | down|forget <uuid> | auto <uuid> yes|no | power on|off   (scripts/wifi.sh)
+    shift; sh "$S/wifi.sh" "$@" ;;
   audio)         # audio boost | diagnostics | sink <name>
     case "$2" in
       boost) sh "$S/audio.sh" boost ;;
@@ -299,10 +266,11 @@ case "${1:-state}" in
       shortcuts)  sh "$S/settings.sh" shortcuts ;;
       wifi-new)   sh "$S/network.sh" connect ;;
       layouts)    sh "$S/layout.sh" ;;
-      phone)      sh "$S/run-in-terminal.sh" yazi "$(sh "$S/phone-mount.sh" dirnow)" ;;
+      phone)      d="$3"; [ -n "$d" ] || d="$(sh "$S/phone-mount.sh" dirnow)"; sh "$S/run-in-terminal.sh" yazi "$d" ;;
+      usb)        case "$3" in /home/Usb*|"$HOME"/Usb*) sh "$S/run-in-terminal.sh" yazi "$3" ;; esac ;;
       cleanup)    sh "$S/run-in-terminal.sh" bash -c "sh $S/cleanup.sh; echo; read -r -p 'Press Enter to close ' _" ;;
       plug-sounds) mkdir -p "$STATE/sounds"; sh "$S/run-in-terminal.sh" yazi "$STATE/sounds" ;;
       netmerge)   sh "$S/run-in-terminal.sh" bash -c "net-merge list; echo; net-merge status; echo; read -r -p 'Press Enter to close ' _" ;;
     esac ;;
-  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | location | phone | plug | appearance | netmerge | wifi | audio | open"; exit 1 ;;
+  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | location | phone | usb | plug | appearance | netmerge | wifi | audio | open"; exit 1 ;;
 esac

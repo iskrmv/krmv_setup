@@ -18,8 +18,8 @@ PanelWindow {
 
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
-    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, phone: { auto: true, mounted: false, tool: true, dir: "~/Phone" }, stretch: { enabled: false, width: 1440, height: 1080 },
-                        layouts: "", screenMode: "extend", screens: 1, appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, netMerge: { installed: false, running: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, stretch: { enabled: false, width: 1440, height: 1080 },
+                        layouts: "", screenMode: "extend", screens: 1, appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, usb: { auto: false, dir: "system", helper: false, drives: [] }, phone: { auto: true, mounted: false, tool: true, dir: "/home/Phone", list: [] }, netMerge: { installed: false, running: false, autostart: false, version: "", latest: "", update: false }, wifiRadio: true, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
     signal appearanceChanged(var cfg)              // fonts, colours or glass changed: shell.qml applies them to the bar and the panels at once
     Palettes { id: pal }
@@ -34,17 +34,19 @@ PanelWindow {
     property string dnsMsg: ""
     property bool dnsOk: true
     property bool dnsWarn: false
-    property var pending: null                     // a display change waiting for "Keep / Revert": { name, oldRec, newRec }
-    property int pendingLeft: 0
     property string confirmForget: ""
 
     // data that is loaded when its page opens (kept apart from the quick "state")
     property var camera: ({ present: false, blocked: false, inUse: [], portal: [] })
-    property var wifiList: []
+    property var wifiList: []                      // scripts/wifi.sh list
     property bool scanning: false
-    property string joinSsid: ""                   // the network whose password field is open
+    property string joiningSsid: ""                // the network being connected now
     property string joinMsg: ""
-    property bool joining: false
+    property string joinMsgSsid: ""
+    property bool joinNeedPw: false
+    property string wifiReport: ""
+    property string nmBusy: ""                     // net-merge: "update" while it updates
+    property string nmMsg: ""
     property var appRoles: []
     property var mimes: []
     property var binds: []
@@ -52,17 +54,20 @@ PanelWindow {
     property string captureId: ""                  // the shortcut that is waiting for new keys
     property string bindMsg: ""              // uuid of the Wi-Fi network that asks "really forget?"
 
+    // the order in the sidebar (the numbers are the pages above: new pages are added at the end, so nothing else moves)
+    readonly property var sideOrder: [0, 1, 2, 10, 3, 4, 5, 6, 7, 8, 9]
     readonly property var pages: [
-        { name: "Display",  icon: "\uf108", desc: "Resolution, size of everything, rotation and stretched games." },
+        { name: "Display",  icon: "\uf108", desc: "Arrange your screens, resolution, refresh rate, scale, rotation and stretched games." },
         { name: "Appearance", icon: "\uf1fc", desc: "Fonts and the mouse cursor." },
-        { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi networks you know, private DNS and net-merge." },
+        { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi, private DNS and net-merge." },
         { name: "Sound",    icon: "\uf028", desc: "Where the sound goes, plug sounds and how loud your laptop can be." },
         { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard layouts." },
         { name: "Widgets",  icon: "\uf009", desc: "What lives on your desktop and in the top bar." },
         { name: "Privacy",  icon: "\uf124", desc: "Camera and location: who may use them." },
         { name: "Apps",     icon: "\uf00a", desc: "Which app opens what." },
         { name: "Shortcuts", icon: "\uf11c", desc: "Every keyboard shortcut. Click Change, then press the new keys." },
-        { name: "System",   icon: "\uf013", desc: "Night mode, the password dialog and tidying up." }
+        { name: "System",   icon: "\uf013", desc: "Animations, battery, the password dialog and tidying up." },
+        { name: "Devices",  icon: "\uf287", desc: "Your phone and USB drives: where their files appear, mounted by themselves or by a click." }
     ]
 
     screen: Quickshell.screens[0]
@@ -78,7 +83,7 @@ PanelWindow {
         refresh()
         if (page !== 2 && dnsBusy === "") dnsMsg = ""
         if (page === 1) loadCursors()
-        if (page === 2 && wifiList.length === 0) scanWifi()
+        if (page === 2) loadWifi(wifiList.length === 0)
         if (page === 6) loadCamera()
         if (page === 7 && appRoles.length === 0) loadApps()
         if (page === 8) loadBinds()
@@ -175,6 +180,7 @@ PanelWindow {
         })
     }
     function picked(value) {
+        if (pickKind.indexOf("disp:") === 0) { displayPage.picked(pickKind.substring(5), value); return }
         if (pickKind === "layout") { act(["layout", "add", value]); return }
         if (pickKind.indexOf("role:") === 0) { act(["apps", "set", pickKind.substring(5), value]); reloadApps.restart(); return }
         if (pickKind.indexOf("mime:") === 0) { act(["mime", "set", pickKind.substring(5), value]); mimeRefresh.restart(); return }
@@ -185,15 +191,56 @@ PanelWindow {
     function parse(text, fallback) { try { return JSON.parse(text) } catch (e) { return fallback } }
 
     function loadCamera() { callApi(["camera", "state"], t => { app.camera = parse(t, app.camera) }) }
-    function scanWifi() { scanning = true; callApi(["wifi", "scan"], t => { app.wifiList = parse(t, []); app.scanning = false }) }
+    // Wi-Fi has its own processes (a connection can take 25 s; the shared queue would freeze every other button meanwhile)
+    function loadWifi(scan) {
+        if (wifiListProc.running) return
+        scanning = scan === true
+        wifiListProc.command = ["sh", app.api, "wifi", "list"].concat(scan === true ? ["scan"] : [])
+        wifiListProc.running = true
+    }
+    Process {
+        id: wifiListProc
+        stdout: StdioCollector { onStreamFinished: { app.wifiList = app.parse(text, app.wifiList); app.scanning = false } }
+    }
+    Timer { interval: 12000; repeat: true; running: app.visible && app.page === 2 && app.joiningSsid === ""; onTriggered: app.loadWifi(false) }
     function joinWifi(ssid, pass) {
-        joining = true; joinMsg = ""
-        callApi(["wifi", "join", ssid, pass], t => {
-            const r = parse(t, { ok: false, msg: "No answer from the network service." })
-            app.joining = false
-            if (r.ok) { app.joinSsid = ""; app.joinMsg = ""; app.scanWifi(); app.refresh() }
-            else { app.joinMsg = r.msg; app.joinSsid = ssid }
-        })
+        joiningSsid = ssid; joinMsg = ""; joinMsgSsid = ""; joinNeedPw = false
+        if (wifiJoinProc.running) wifiJoinProc.running = false      // clicked another network: switch to the new one
+        wifiJoinProc.command = ["sh", app.api, "wifi", "join", ssid, pass]
+        wifiJoinProc.running = true
+    }
+    Process {
+        id: wifiJoinProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "") return                          // stopped: another network was clicked
+                const r = app.parse(text, { ok: false, msg: "No answer from NetworkManager.", needPassword: false })
+                const ssid = app.joiningSsid
+                app.joiningSsid = ""
+                if (!r.ok) { app.joinMsg = r.msg; app.joinMsgSsid = ssid; app.joinNeedPw = r.needPassword === true }
+                app.loadWifi(false); app.refresh()
+            }
+        }
+    }
+    function wifiAct(args) { act(["wifi"].concat(args)); wifiReload.restart() }
+    Timer { id: wifiReload; interval: 900; onTriggered: app.loadWifi(false) }
+    // net-merge update: a download + a password dialog, so it runs on its own too
+    function updateNetMerge() {
+        if (nmBusy !== "") return
+        // no newer version known yet: only ask GitHub first; the button then turns into "Update"
+        nmBusy = st.netMerge.update ? "update" : "check"; nmMsg = ""
+        nmProc.command = ["sh", app.api, "netmerge"].concat(nmBusy === "update" ? ["update"] : ["check", "force"]); nmProc.running = true
+    }
+    Process {
+        id: nmProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const t = text.trim()
+                if (app.nmBusy === "check") app.nmMsg = t === "" ? "Could not reach GitHub. Is the internet on?" : ""
+                else app.nmMsg = t
+                app.nmBusy = ""; app.lastState = ""; app.refresh()
+            }
+        }
     }
     function loadApps() { callApi(["apps", "list"], t => { app.appRoles = parse(t, []) }) }
     // File types: the search asks the backend (by extension or by name: docx, pdf, image/png); the results are listed below the box
@@ -277,27 +324,28 @@ PanelWindow {
     Timer { interval: 4000; running: app.visible; repeat: true
             onTriggered: { if (!actProc.running) app.refresh(); if (app.page === 6) app.loadCamera() } }
 
-    // ---- display changes: apply, then 12 seconds to keep or revert ----
-    function recOf(m, mode, scale, transform) {
-        return [m.name, mode, m.x + "x" + m.y, String(scale), String(transform), ""].join("\t")
+    // ---- display changes (DisplayPage.qml): Apply tries the whole layout, then 15 seconds to keep it or it goes back by itself ----
+    property bool dispPending: false
+    property int dispLeft: 0
+    property string dispMsg: ""
+    signal identifyScreens()
+    function applyDisplay(lines) {
+        dispMsg = ""
+        callApi(["display", "apply", lines], t => {
+            const r = t.trim()
+            if (r === "ok") { app.dispPending = true; app.dispLeft = 15 }
+            else app.dispMsg = r !== "" ? r : "no answer"
+            app.lastState = ""; app.refresh()
+        })
     }
-    function currentMode(m) { return m.width + "x" + m.height + "@" + m.rate }
-    function sameMode(m, modeStr) {
-        const p = modeStr.split("@")
-        return p[0] === (m.width + "x" + m.height) && Math.abs(parseFloat(p[1]) - m.rate) < 0.6
+    function resetDisplay() {
+        dispMsg = ""
+        callApi(["display", "reset"], t => { if (t.trim() === "ok") { app.dispPending = true; app.dispLeft = 15 } else app.dispMsg = t.trim(); app.lastState = ""; app.refresh() })
     }
-    function changeDisplay(m, mode, scale, transform) {
-        if (pending) return
-        const oldRec = recOf(m, currentMode(m), m.scale, m.transform)
-        const newRec = recOf(m, mode, scale, transform)
-        pending = { name: m.name, oldRec: oldRec, newRec: newRec }
-        pendingLeft = 12
-        act(["display", "live", newRec])
-    }
-    function keepDisplay() { if (!pending) return; act(["display", "save", pending.newRec]); pending = null }
-    function revertDisplay() { if (!pending) return; act(["display", "live", pending.oldRec]); pending = null }
-    Timer { interval: 1000; running: app.pending !== null; repeat: true
-        onTriggered: { app.pendingLeft -= 1; if (app.pendingLeft <= 0) app.revertDisplay() } }
+    function keepDisplay() { if (!dispPending) return; dispPending = false; act(["display", "keep"]) }
+    function revertDisplay() { if (!dispPending) return; dispPending = false; act(["display", "revert"]) }
+    Timer { interval: 1000; running: app.dispPending; repeat: true
+        onTriggered: { app.dispLeft -= 1; if (app.dispLeft <= 0) app.revertDisplay() } }
 
     // pointer speed: send the value shortly after you stop dragging
     property real pendingSens: 0
@@ -357,11 +405,12 @@ PanelWindow {
                     }
                 }
                 Repeater {
-                    model: app.pages
+                    model: app.sideOrder
                     delegate: Rectangle {
                         id: item
-                        required property var modelData
-                        required property int index
+                        required property int modelData                      // the page number
+                        readonly property int index: modelData
+                        readonly property var pg: app.pages[modelData]
                         readonly property bool sel: app.page === index
                         Layout.fillWidth: true; Layout.preferredHeight: 40
                         color: sel ? Qt.rgba(1, 1, 1, 0.07) : (hov.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
@@ -369,10 +418,10 @@ PanelWindow {
                         Row {
                             anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                             spacing: 14
-                            Text { width: 20; horizontalAlignment: Text.AlignHCenter; text: item.modelData.icon
+                            Text { width: 20; horizontalAlignment: Text.AlignHCenter; text: item.pg.icon
                                    color: item.sel ? app.theme.icon : app.theme.dim
                                    font.family: app.theme.font; font.pixelSize: app.theme.size + 1 }
-                            Text { text: item.modelData.name; color: item.sel ? app.theme.bright : app.theme.fg; font.bold: item.sel
+                            Text { text: item.pg.name; color: item.sel ? app.theme.bright : app.theme.fg; font.bold: item.sel
                                    font.family: app.theme.font; font.pixelSize: app.theme.size }
                         }
                         MouseArea { id: hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: app.page = item.index }
@@ -422,138 +471,22 @@ PanelWindow {
                     visible: app.page === 0
                     Layout.fillWidth: true; spacing: 16
 
-                    // Screen mode: what the Fn display key does (the same four choices, like Windows + P)
-                    UiCard {
-                        visible: app.st.screens >= 2
+                    DisplayPage {
+                        id: displayPage
                         theme: app.theme
-                        icon: "\uf108"; title: "Screen mode"
-                        subtitle: "What to show on your screens. The Fn display key (and SUPER + P) goes through these four in turn; change that shortcut in Keyboard shortcuts."
-                        Flow {
-                            Layout.fillWidth: true; spacing: 8
-                            Repeater {
-                                model: [ { id: "internal", name: "Laptop screen only" }, { id: "mirror", name: "Duplicate" },
-                                         { id: "extend", name: "Extend" }, { id: "external", name: "Other screen only" } ]
-                                delegate: UiButton {
-                                    required property var modelData
-                                    theme: app.theme; text: modelData.name
-                                    kind: app.st.screenMode === modelData.id ? "primary" : "secondary"
-                                    onClicked: app.act(["displaymode", modelData.id])
-                                }
-                            }
-                        }
-                        Text {
-                            Layout.fillWidth: true; wrapMode: Text.Wrap
-                            text: app.st.screenMode === "mirror" ? "Duplicate: the same picture on every screen."
-                                  : app.st.screenMode === "internal" ? "Only the laptop screen is on; the other screens are switched off."
-                                  : app.st.screenMode === "external" ? "Only the other screen is on; the laptop screen is switched off (after a restart it is back on)."
-                                  : "Extend: every screen shows its own part of the desktop."
-                            color: app.theme.dim
-                            font.family: app.theme.font; font.pixelSize: app.theme.size - 3
-                        }
-                    }
-
-                    // keep / revert bar
-                    Rectangle {
-                        visible: app.pending !== null
-                        Layout.fillWidth: true; implicitHeight: 54
-                        color: Qt.rgba(0.88, 0.69, 0.41, 0.12)
-                        border.width: 1; border.color: "#e0af68"
-                        RowLayout {
-                            anchors { fill: parent; leftMargin: 16; rightMargin: 12 }
-                            spacing: 10
-                            Text { Layout.fillWidth: true; color: app.theme.bright
-                                   text: "Keep these display settings?  Going back in " + app.pendingLeft + " s"
-                                   font.family: app.theme.font; font.pixelSize: app.theme.size }
-                            UiButton { theme: app.theme; text: "Go back"; onClicked: app.revertDisplay() }
-                            UiButton { theme: app.theme; text: "Keep"; kind: "primary"; onClicked: app.keepDisplay() }
-                        }
-                    }
-
-                    Repeater {
-                        model: app.st.monitors
-                        delegate: UiCard {
-                            id: monCard
-                            required property var modelData
-                            theme: app.theme
-                            icon: "\uf108"; title: modelData.name + (modelData.make ? "   " + modelData.make + " " + modelData.model : "")
-                            subtitle: modelData.width + " x " + modelData.height + " at " + Math.round(modelData.rate) + " Hz, scale " + modelData.scale
-
-                            RowLayout {
-                                Layout.fillWidth: true; spacing: 18
-                                Item {   // a drawing of the screen, with the real proportions
-                                    readonly property bool turned: monCard.modelData.transform % 2 === 1
-                                    readonly property real ratio: turned ? monCard.modelData.width / monCard.modelData.height
-                                                                         : monCard.modelData.height / monCard.modelData.width
-                                    Layout.preferredWidth: 150; Layout.preferredHeight: 100
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        width: parent.turned ? Math.min(90, 100 / Math.max(0.1, parent.ratio)) : 144
-                                        height: parent.turned ? 100 : Math.min(100, 144 * parent.ratio)
-                                        color: Qt.rgba(1, 1, 1, 0.05); border.width: 2; border.color: app.theme.icon
-                                        Text { anchors.centerIn: parent; color: app.theme.bright; font.bold: true
-                                               text: monCard.modelData.width + "\u00d7" + monCard.modelData.height
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size - 2 }
-                                    }
-                                }
-                                ColumnLayout {
-                                    spacing: 3
-                                    Text { text: Math.round(monCard.modelData.rate) + " Hz"; color: app.theme.bright; font.bold: true
-                                           font.family: app.theme.font; font.pixelSize: app.theme.size + 8 }
-                                    Text { text: "Scale " + Math.round(monCard.modelData.scale * 100) + "%   \u00b7   rotation " + monCard.modelData.transform * 90 + "\u00b0"
-                                           color: app.theme.dim; font.family: app.theme.font; font.pixelSize: app.theme.size - 2 }
-                                }
-                            }
-                            UiRow {
-                                theme: app.theme; title: "Size of everything"; subtitle: "Scale. 100% is sharpest and smallest."
-                                UiSegment {
-                                    theme: app.theme; current: monCard.modelData.scale
-                                    options: [ { label: "100%", value: 1 }, { label: "125%", value: 1.25 }, { label: "150%", value: 1.5 },
-                                               { label: "175%", value: 1.75 }, { label: "200%", value: 2 } ]
-                                    onPicked: v => app.changeDisplay(monCard.modelData, app.currentMode(monCard.modelData), v, monCard.modelData.transform)
-                                }
-                            }
-                            UiRow {
-                                theme: app.theme; title: "Rotation"
-                                UiSegment {
-                                    theme: app.theme; current: monCard.modelData.transform
-                                    options: [ { label: "0\u00b0", value: 0 }, { label: "90\u00b0", value: 1 }, { label: "180\u00b0", value: 2 }, { label: "270\u00b0", value: 3 } ]
-                                    onPicked: v => app.changeDisplay(monCard.modelData, app.currentMode(monCard.modelData), monCard.modelData.scale, v)
-                                }
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true; spacing: 8
-                                Text { text: "Resolution and refresh rate"; color: app.theme.bright
-                                       font.family: app.theme.font; font.pixelSize: app.theme.size }
-                                Flow {
-                                    Layout.fillWidth: true; spacing: 6
-                                    Repeater {
-                                        model: monCard.modelData.modes.slice(0, 18)
-                                        delegate: UiButton {
-                                            required property string modelData
-                                            theme: app.theme
-                                            text: modelData.replace(/\.00$/, "").replace("@", " @ ") + " Hz"
-                                            kind: app.sameMode(monCard.modelData, modelData) ? "primary" : "secondary"
-                                            onClicked: app.changeDisplay(monCard.modelData, modelData, monCard.modelData.scale, monCard.modelData.transform)
-                                        }
-                                    }
-                                }
-                                RowLayout {
-                                    spacing: 8
-                                    UiInput { id: customRes; theme: app.theme; placeholder: "Custom: 1440x1080 or 1440x1080@60"; implicitWidth: 300
-                                              onAccepted: customBtn.clicked() }
-                                    UiButton {
-                                        id: customBtn
-                                        theme: app.theme; text: "Use it"
-                                        onClicked: {
-                                            let v = customRes.text.trim()
-                                            if (!/^\d{3,5}x\d{3,5}(@\d+(\.\d+)?)?$/.test(v)) return
-                                            if (v.indexOf("@") < 0) v += "@" + Math.round(monCard.modelData.rate)
-                                            app.changeDisplay(monCard.modelData, v, monCard.modelData.scale, monCard.modelData.transform)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        monitors: app.st.monitors
+                        screenMode: app.st.screenMode
+                        screens: app.st.screens
+                        pending: app.dispPending
+                        pendingLeft: app.dispLeft
+                        message: app.dispMsg
+                        onModeRequested: id => app.act(["displaymode", id])
+                        onApplyRequested: lines => app.applyDisplay(lines)
+                        onKeepRequested: app.keepDisplay()
+                        onRevertRequested: app.revertDisplay()
+                        onResetRequested: app.resetDisplay()
+                        onIdentifyRequested: app.identifyScreens()
+                        onPickRequested: (kind, title, items, hint) => { app.pickKind = "disp:" + kind; picker.open(title, items, { hint: hint }) }
                     }
 
                     UiCard {
@@ -766,127 +699,27 @@ PanelWindow {
                     visible: app.page === 2
                     Layout.fillWidth: true; spacing: 16
 
-                    UiCard {
+                    WifiCard {
                         theme: app.theme
-                        icon: "\uf1eb"; title: "Wi-Fi networks you know"
-                        subtitle: "Connect, let a network connect by itself, or forget it."
-                        Text {
-                            visible: app.st.wifi.length === 0
-                            text: "No saved Wi-Fi networks yet."; color: app.theme.dim
-                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
-                        }
-                        Repeater {
-                            model: app.st.wifi
-                            delegate: Rectangle {
-                                id: wrow
-                                required property var modelData
-                                Layout.fillWidth: true; implicitHeight: 50
-                                color: Qt.rgba(1, 1, 1, 0.03)
-                                RowLayout {
-                                    anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
-                                    spacing: 10
-                                    Text { text: "\uf1eb"; color: wrow.modelData.active ? app.theme.icon : app.theme.dim
-                                           font.family: app.theme.font; font.pixelSize: app.theme.size + 2 }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true; spacing: 0
-                                        Text { text: wrow.modelData.name; color: app.theme.bright; elide: Text.ElideRight; Layout.fillWidth: true
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size }
-                                        Text { text: wrow.modelData.active ? "Connected" : (wrow.modelData.auto ? "Connects by itself" : "Manual")
-                                               color: wrow.modelData.active ? app.theme.icon : app.theme.dim
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size - 3 }
-                                    }
-                                    Text { text: "Auto"; color: app.theme.dim; font.family: app.theme.font; font.pixelSize: app.theme.size - 2 }
-                                    Toggle { theme: app.theme; on: wrow.modelData.auto
-                                             onToggled: app.act(["wifi", "auto", wrow.modelData.uuid, wrow.modelData.auto ? "no" : "yes"]) }
-                                    UiButton { theme: app.theme; text: "Connect"; visible: !wrow.modelData.active
-                                               onClicked: app.act(["wifi", "connect", wrow.modelData.uuid]) }
-                                    UiButton { theme: app.theme; kind: app.confirmForget === wrow.modelData.uuid ? "danger" : "ghost"
-                                               text: app.confirmForget === wrow.modelData.uuid ? "Really forget?" : "Forget"
-                                               onClicked: {
-                                                   if (app.confirmForget === wrow.modelData.uuid) { app.confirmForget = ""; app.act(["wifi", "forget", wrow.modelData.uuid]) }
-                                                   else app.confirmForget = wrow.modelData.uuid
-                                               } }
-                                }
-                            }
-                        }
-                    }
-
-                    UiCard {
-                        theme: app.theme
-                        icon: "\uf002"; title: "Networks nearby"
-                        subtitle: "Pick a network. If it needs a password you type it right here; a wrong password shows a message and you can try again."
-                        RowLayout {
-                            spacing: 8
-                            UiButton { theme: app.theme; icon: "\uf021"; text: app.scanning ? "Scanning..." : "Scan again"; active: !app.scanning; onClicked: app.scanWifi() }
-                            Text { visible: app.joinMsg !== "" && app.joinSsid === ""; text: app.joinMsg; color: app.theme.red
-                                   font.family: app.theme.font; font.pixelSize: app.theme.size - 1 }
-                        }
-                        Text {
-                            visible: !app.scanning && app.wifiList.length === 0
-                            text: "No networks found. Is Wi-Fi switched on?"; color: app.theme.dim
-                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
-                        }
-                        Repeater {
-                            model: app.wifiList
-                            delegate: ColumnLayout {
-                                id: nrow
-                                required property var modelData
-                                readonly property bool saved: { for (const w of app.st.wifi) if (w.name === modelData.ssid) return true; return false }
-                                Layout.fillWidth: true; spacing: 0
-                                Rectangle {
-                                    Layout.fillWidth: true; implicitHeight: 48
-                                    color: Qt.rgba(1, 1, 1, 0.03)
-                                    RowLayout {
-                                        anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
-                                        spacing: 12
-                                        Text { text: nrow.modelData.signal > 75 ? "\uf1eb" : (nrow.modelData.signal > 45 ? "\uf1eb" : "\uf1eb")
-                                               color: nrow.modelData.signal > 60 ? app.theme.icon : (nrow.modelData.signal > 35 ? app.theme.fg : app.theme.dim)
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size + 2 }
-                                        Text { text: nrow.modelData.ssid; color: app.theme.bright; elide: Text.ElideRight; Layout.fillWidth: true
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size }
-                                        Text { visible: nrow.modelData.secure; text: "\uf023"; color: app.theme.dim
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size - 1 }
-                                        Text { text: nrow.modelData.signal + "%"; color: app.theme.dim; Layout.preferredWidth: 38; horizontalAlignment: Text.AlignRight
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size - 2 }
-                                        Text { visible: nrow.modelData.inUse; text: "Connected"; color: app.theme.icon
-                                               font.family: app.theme.font; font.pixelSize: app.theme.size - 2 }
-                                        UiButton {
-                                            visible: !nrow.modelData.inUse
-                                            theme: app.theme; text: "Connect"; active: !app.joining
-                                            onClicked: {
-                                                app.joinMsg = ""
-                                                if (nrow.modelData.secure && !nrow.saved) { app.joinSsid = nrow.modelData.ssid; pwBox.text = ""; pwBox.focusInput() }
-                                                else app.joinWifi(nrow.modelData.ssid, "")
-                                            }
-                                        }
-                                    }
-                                }
-                                // the password line, right under the network
-                                Rectangle {
-                                    visible: app.joinSsid === nrow.modelData.ssid
-                                    Layout.fillWidth: true; implicitHeight: pwCol.implicitHeight + 20
-                                    color: Qt.rgba(1, 1, 1, 0.05)
-                                    ColumnLayout {
-                                        id: pwCol
-                                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 10 }
-                                        spacing: 8
-                                        Text {
-                                            visible: app.joinMsg !== ""
-                                            Layout.fillWidth: true; text: app.joinMsg; color: app.theme.red; font.bold: true; wrapMode: Text.Wrap
-                                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
-                                        }
-                                        RowLayout {
-                                            spacing: 8
-                                            UiInput { id: pwBox; theme: app.theme; secret: true; placeholder: "Password for " + nrow.modelData.ssid
-                                                      Layout.fillWidth: true; maxLength: 128
-                                                      onAccepted: if (text !== "") app.joinWifi(nrow.modelData.ssid, text) }
-                                            UiButton { theme: app.theme; kind: "primary"; text: app.joining ? "Connecting..." : "Connect"; active: !app.joining
-                                                       onClicked: if (pwBox.text !== "") app.joinWifi(nrow.modelData.ssid, pwBox.text) }
-                                            UiButton { theme: app.theme; kind: "ghost"; text: "Cancel"; onClicked: { app.joinSsid = ""; app.joinMsg = "" } }
-                                        }
-                                    }
-                                }
-                            }
+                        radio: app.st.wifiRadio !== false
+                        list: app.wifiList
+                        scanning: app.scanning
+                        joining: app.joiningSsid
+                        msg: app.joinMsg
+                        msgSsid: app.joinMsgSsid
+                        needPassword: app.joinNeedPw
+                        onJoinRequested: (ssid, pass) => app.joinWifi(ssid, pass)
+                        onPowerRequested: on => app.wifiAct(["power", on ? "on" : "off"])
+                        onDownRequested: uuid => app.wifiAct(["down", uuid])
+                        onForgetRequested: uuid => app.wifiAct(["forget", uuid])
+                        onAutoRequested: (uuid, on) => app.wifiAct(["auto", uuid, on ? "yes" : "no"])
+                        onScanRequested: app.loadWifi(true)
+                        UiRow {
+                            theme: app.theme; title: "Wi-Fi problem?"
+                            subtitle: app.wifiReport !== "" ? "Saved: " + app.wifiReport + ". Send this file if you ask for help."
+                                      : "If the laptop froze while changing networks: after the restart, save a report here (Wi-Fi card, driver, what happened before)."
+                            UiButton { theme: app.theme; kind: "ghost"; text: "Save a report"
+                                       onClicked: app.callApi(["wifi", "diagnose"], t => app.wifiReport = t.trim()) }
                         }
                     }
 
@@ -934,17 +767,35 @@ PanelWindow {
                     }
 
                     UiCard {
-                        visible: app.st.netMerge.installed
+                        visible: app.st.netMerge.installed === true
                         theme: app.theme
                         icon: "\uf0ec"; title: "Net-merge"
                         subtitle: "Uses Wi-Fi and a phone (USB tethering) or an Ethernet cable at the same time, so downloads get the speed of all of them. It needs two connections that both have internet."
                         UiRow {
                             theme: app.theme; title: "Merge my connections"
                             subtitle: app.st.netMerge.running ? "Running. Its icon is in the tray: right-click it for speeds and options." : "Not running."
-                            Toggle { theme: app.theme; on: app.st.netMerge.running
+                            Toggle { theme: app.theme; on: app.st.netMerge.running === true
                                      onToggled: app.act(["netmerge", app.st.netMerge.running ? "stop" : "start"]) }
                         }
-                        UiButton { theme: app.theme; text: "Show which connections it uses"; active: app.st.netMerge.running
+                        UiRow {
+                            theme: app.theme; title: "Start it when I log in"
+                            subtitle: "If it ever stops by itself, it is started again (and it can never use more than 1.5 GB of memory)."
+                            Toggle { theme: app.theme; on: app.st.netMerge.autostart === true
+                                     onToggled: app.act(["netmerge", "autostart", app.st.netMerge.autostart ? "off" : "on"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Version " + (app.st.netMerge.version || "?")
+                            subtitle: app.nmBusy === "update" ? "Downloading and installing... (it asks for your password once)"
+                                      : app.nmBusy === "check" ? "Asking GitHub for the newest version..."
+                                      : app.nmMsg !== "" ? app.nmMsg
+                                      : app.st.netMerge.update ? "Version " + app.st.netMerge.latest + " is out. Updating fixes bugs (older versions could stop working or use a lot of memory)."
+                                      : app.st.netMerge.latest ? "Up to date (newest: " + app.st.netMerge.latest + ")." : "Checked for updates a minute after you log in."
+                            UiButton { theme: app.theme; kind: app.st.netMerge.update ? "primary" : "ghost"
+                                       text: app.nmBusy === "update" ? "Updating..." : app.nmBusy === "check" ? "Checking..." : (app.st.netMerge.update ? "Update" : "Check for an update")
+                                       active: app.nmBusy === ""
+                                       onClicked: app.updateNetMerge() }
+                        }
+                        UiButton { theme: app.theme; text: "Show which connections it uses"; active: app.st.netMerge.running === true
                                    onClicked: app.act(["open", "netmerge"]) }
                     }
                 }
@@ -1379,6 +1230,129 @@ PanelWindow {
                     }
                 }
 
+                // =================================================== DEVICES (page 10: phone + USB drives)
+                ColumnLayout {
+                    visible: app.page === 10
+                    Layout.fillWidth: true; spacing: 16
+
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf10b"; title: "Phone"
+                        subtitle: "Plug the phone in, unlock it and choose File transfer: its files appear in " + app.st.phone.dir + ". It works next to adb and scrcpy."
+                        UiRow {
+                            theme: app.theme; title: "Mount phones automatically"
+                            subtitle: app.st.phone.tool ? "Switch it off if you never want a phone mounted by itself." : "jmtpfs is missing: run the setup installer again."
+                            Toggle { theme: app.theme; on: app.st.phone.auto; onToggled: app.act(["phone", "toggle"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Folder"
+                            subtitle: app.st.phone.dir === "/home/Phone" ? "/home/Phone (default). It stays as an empty folder when no phone is connected."
+                                                                         : "~/Phone: inside your home folder, removed again when the phone is gone."
+                            UiSegment {
+                                theme: app.theme; current: app.st.phone.dir === "/home/Phone" ? "system" : "home"
+                                options: [ { label: "/home/Phone", value: "system" }, { label: "~/Phone", value: "home" } ]
+                                onPicked: v => app.act(["phone", "setdir", v])
+                            }
+                        }
+                        UiRow {
+                            theme: app.theme
+                            title: (app.st.phone.list || []).length === 0 ? "No phone mounted"
+                                   : (app.st.phone.list.length === 1 ? "1 phone is mounted" : app.st.phone.list.length + " phones are mounted")
+                            subtitle: (app.st.phone.list || []).length === 0 ? "Connect it, unlock it and choose File transfer, or press Mount now."
+                                      : "Several phones at once are fine: each one has its own folder."
+                            UiButton { theme: app.theme; text: "Mount now"; onClicked: app.act(["phone", "mount"]) }
+                            UiButton { theme: app.theme; text: "Unmount all"; kind: "danger"; visible: (app.st.phone.list || []).length > 1
+                                       onClicked: app.act(["phone", "umount"]) }
+                        }
+                        Repeater {
+                            model: app.st.phone.list || []
+                            delegate: Rectangle {
+                                id: prow
+                                required property var modelData
+                                Layout.fillWidth: true; implicitHeight: 54
+                                color: Qt.rgba(1, 1, 1, 0.03)
+                                RowLayout {
+                                    anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
+                                    spacing: 10
+                                    Text { text: "\uf10b"; color: app.theme.icon; font.family: app.theme.font; font.pixelSize: app.theme.size + 2 }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 0
+                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: prow.modelData.name; color: app.theme.bright
+                                               font.family: app.theme.font; font.pixelSize: app.theme.size }
+                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: prow.modelData.folder; color: app.theme.icon
+                                               font.family: app.theme.font; font.pixelSize: app.theme.size - 3 }
+                                    }
+                                    UiButton { theme: app.theme; text: "Open"; onClicked: app.act(["open", "phone", prow.modelData.folder]) }
+                                    UiButton { theme: app.theme; kind: "danger"; text: "Unmount"; onClicked: app.act(["phone", "umount", prow.modelData.folder]) }
+                                }
+                            }
+                        }
+                        UiButton { theme: app.theme; kind: "ghost"; text: "It does not work: copy diagnostics"; onClicked: app.act(["phone", "diagnose"]) }
+                    }
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf287"; title: "USB drives"
+                        subtitle: "USB sticks and USB disks. Each one gets its own folder in " + (app.st.usb.dir === "home" ? "~/Usb" : "/home/Usb") + ". Unmount before you pull it out, so nothing is lost."
+                        Text {
+                            visible: !app.st.usb.helper
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: "The USB helper is missing: run the setup installer again (bash install.sh)."; color: app.theme.red
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Mount USB drives automatically"
+                            subtitle: app.st.usb.auto ? "On: a drive opens in its folder as soon as you plug it in." : "Off: plugged-in drives are listed below; click Mount when you need one."
+                            Toggle { theme: app.theme; on: app.st.usb.auto; onToggled: app.act(["usb", "auto", app.st.usb.auto ? "off" : "on"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Folder"
+                            subtitle: app.st.usb.dir === "home" ? "~/Usb: a shortcut in your home folder to the drives (they are mounted in /home/Usb)."
+                                                               : "/home/Usb (default): one folder per drive inside it."
+                            UiSegment {
+                                theme: app.theme; current: app.st.usb.dir
+                                options: [ { label: "/home/Usb", value: "system" }, { label: "~/Usb", value: "home" } ]
+                                onPicked: v => app.act(["usb", "setdir", v])
+                            }
+                        }
+                        Text {
+                            visible: app.st.usb.drives.length === 0
+                            text: "No USB drive is plugged in."; color: app.theme.dim
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
+                        }
+                        Repeater {
+                            model: app.st.usb.drives
+                            delegate: Rectangle {
+                                id: urow
+                                required property var modelData
+                                Layout.fillWidth: true; implicitHeight: 54
+                                color: Qt.rgba(1, 1, 1, 0.03)
+                                RowLayout {
+                                    anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
+                                    spacing: 10
+                                    Text { text: "\uf287"; color: urow.modelData.mounted ? app.theme.icon : app.theme.dim
+                                           font.family: app.theme.font; font.pixelSize: app.theme.size + 2 }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 0
+                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; color: app.theme.bright
+                                               text: (urow.modelData.label || urow.modelData.model || "USB drive") + "   " + urow.modelData.size
+                                               font.family: app.theme.font; font.pixelSize: app.theme.size }
+                                        Text { Layout.fillWidth: true; elide: Text.ElideRight
+                                               text: urow.modelData.mounted ? urow.modelData.folder : "Not mounted  \u00b7  " + urow.modelData.fs + "  \u00b7  " + urow.modelData.dev
+                                               color: urow.modelData.mounted ? app.theme.icon : app.theme.dim
+                                               font.family: app.theme.font; font.pixelSize: app.theme.size - 3 }
+                                    }
+                                    UiButton { visible: !urow.modelData.mounted; theme: app.theme; kind: "primary"; text: "Mount"
+                                               active: app.st.usb.helper; onClicked: app.act(["usb", "mount", urow.modelData.dev]) }
+                                    UiButton { visible: urow.modelData.mounted; theme: app.theme; text: "Open"
+                                               onClicked: app.act(["open", "usb", urow.modelData.folder]) }
+                                    UiButton { visible: urow.modelData.mounted; theme: app.theme; kind: "danger"; text: "Unmount"
+                                               onClicked: app.act(["usb", "umount", urow.modelData.dev]) }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // =================================================== SYSTEM
                 ColumnLayout {
                     visible: app.page === 9
@@ -1433,34 +1407,6 @@ PanelWindow {
                                 onPicked: v => app.act(["animations", "workspace", v])
                             }
                         }
-                    }
-                    UiCard {
-                        theme: app.theme
-                        icon: "\uf10b"; title: "Phone"
-                        subtitle: "Plug the phone in, unlock it and choose File transfer: its files appear in the folder " + app.st.phone.dir + ", ready for yazi. USB sticks are not touched."
-                        UiRow {
-                            theme: app.theme; title: "Mount phones automatically"
-                            subtitle: app.st.phone.tool ? "Switch it off if you never want a phone mounted by itself." : "jmtpfs is missing: run the setup installer again."
-                            Toggle { theme: app.theme; on: app.st.phone.auto; onToggled: app.act(["phone", "toggle"]) }
-                        }
-                        UiRow {
-                            theme: app.theme; title: "Folder"
-                            subtitle: app.st.phone.dir === "/home/Phone" ? "/home/Phone: made once with your password. It stays as an empty folder when no phone is connected."
-                                                                         : "~/Phone: inside your home folder, removed again when the phone is gone."
-                            UiSegment {
-                                theme: app.theme; current: app.st.phone.dir === "/home/Phone" ? "system" : "home"
-                                options: [ { label: "~/Phone", value: "home" }, { label: "/home/Phone", value: "system" } ]
-                                onPicked: v => app.act(["phone", "setdir", v])
-                            }
-                        }
-                        UiRow {
-                            theme: app.theme; title: app.st.phone.mounted ? "A phone is mounted" : "No phone mounted"
-                            subtitle: app.st.phone.mounted ? app.st.phone.dir : "Connect it, unlock it and choose File transfer, or press Mount now."
-                            UiButton { theme: app.theme; text: "Mount now"; visible: !app.st.phone.mounted; onClicked: app.act(["phone", "mount"]) }
-                            UiButton { theme: app.theme; text: "Open in yazi"; visible: app.st.phone.mounted; kind: "primary"; onClicked: app.act(["open", "phone"]) }
-                            UiButton { theme: app.theme; text: "Unmount"; kind: app.st.phone.mounted ? "danger" : "secondary"; active: app.st.phone.mounted; onClicked: app.act(["phone", "umount"]) }
-                        }
-                        UiButton { theme: app.theme; kind: "ghost"; text: "It does not work: copy diagnostics"; onClicked: app.act(["phone", "diagnose"]) }
                     }
                     UiCard {
                         visible: app.hasBattery

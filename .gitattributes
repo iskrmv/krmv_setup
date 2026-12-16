@@ -1,0 +1,12 @@
+# Every text file keeps Linux line endings (LF), also when the repository is used on Windows:
+# scripts with Windows line endings (CRLF) do not run on Linux ("bad interpreter").
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.otf binary
+*.ttf binary
+*.gif binary
+*.mp4 binary
+*.ogg binary
+*.wav binary
