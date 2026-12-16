@@ -19,7 +19,7 @@ PanelWindow {
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
     property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, stretch: { enabled: false, width: 1440, height: 1080 },
-                        layouts: "", screenMode: "extend", screens: 1, appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, usb: { auto: false, dir: "system", helper: false, drives: [] }, phone: { auto: true, mounted: false, tool: true, dir: "/home/Phone", list: [] }, netMerge: { installed: false, running: false, autostart: false, version: "", latest: "", update: false }, wifiRadio: true, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
+                        layouts: "", screenMode: "extend", screens: 1, appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, usb: { auto: false, dir: "system", helper: false, drives: [] }, phone: { auto: true, mounted: false, tool: true, dir: "/home/Phone", list: [] }, netMerge: { installed: false, running: false, autostart: false, version: "", latest: "", update: false }, wifiRadio: true, airplane: false, vpns: [], power: { screen: 0, lock: 0, sleep: 0 }, clipboard: { on: true, count: 0 }, bt: { present: false, powered: false, discoverable: false, name: "", devices: [] }, notify: { dnd: false, seconds: 10, position: "top-right", sound: false, muted: [], apps: [] }, sound: { outputs: [], inputs: [], cards: [], apps: [], defaultOutput: "", defaultInput: "", boost: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
     signal appearanceChanged(var cfg)              // fonts, colours or glass changed: shell.qml applies them to the bar and the panels at once
     Palettes { id: pal }
@@ -55,7 +55,7 @@ PanelWindow {
     property string bindMsg: ""              // uuid of the Wi-Fi network that asks "really forget?"
 
     // the order in the sidebar (the numbers are the pages above: new pages are added at the end, so nothing else moves)
-    readonly property var sideOrder: [0, 1, 2, 10, 3, 4, 5, 6, 7, 8, 9]
+    readonly property var sideOrder: [0, 1, 2, 10, 3, 11, 4, 5, 6, 7, 8, 9]
     readonly property var pages: [
         { name: "Display",  icon: "\uf108", desc: "Arrange your screens, resolution, refresh rate, scale, rotation and stretched games." },
         { name: "Appearance", icon: "\uf1fc", desc: "Fonts and the mouse cursor." },
@@ -63,11 +63,12 @@ PanelWindow {
         { name: "Sound",    icon: "\uf028", desc: "Where the sound goes, plug sounds and how loud your laptop can be." },
         { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard layouts." },
         { name: "Widgets",  icon: "\uf009", desc: "What lives on your desktop and in the top bar." },
-        { name: "Privacy",  icon: "\uf124", desc: "Camera and location: who may use them." },
+        { name: "Privacy",  icon: "\uf124", desc: "Camera, location and the clipboard history." },
         { name: "Apps",     icon: "\uf00a", desc: "Which app opens what." },
         { name: "Shortcuts", icon: "\uf11c", desc: "Every keyboard shortcut. Click Change, then press the new keys." },
-        { name: "System",   icon: "\uf013", desc: "Animations, battery, the password dialog and tidying up." },
-        { name: "Devices",  icon: "\uf287", desc: "Your phone and USB drives: where their files appear, mounted by themselves or by a click." }
+        { name: "System",   icon: "\uf013", desc: "Screen off and sleep, animations, battery, the password dialog and tidying up." },
+        { name: "Devices",  icon: "\uf287", desc: "Bluetooth, your phone and USB drives." },
+        { name: "Notifications", icon: "\uf0f3", desc: "Do not disturb, how long they stay, where they appear, and which apps may send them." }
     ]
 
     screen: Quickshell.screens[0]
@@ -179,7 +180,50 @@ PanelWindow {
             picker.open("Add a keyboard layout", names.map(n => ({ label: n, value: n })), { hint: "us, ru, de, fr, uz, tr ..." })
         })
     }
+    // slow actions (Bluetooth pairing, scanning, VPN on/off: up to 30 s) get their own process, so every other button keeps working
+    property var slowQueue: []
+    property string slowKey: ""                    // what is running now (a device address, a VPN uuid, "scan")
+    property var slowMsgs: ({})                    // the last answer per card: { bt: "...", vpn: "..." }
+    function slow(args, key) {
+        slowQueue = slowQueue.concat([{ args: args, key: key }])
+        if (!slowProc.running) nextSlow()
+    }
+    function nextSlow() {
+        if (slowQueue.length === 0) { slowKey = ""; return }
+        const j = slowQueue[0]; slowQueue = slowQueue.slice(1)
+        slowKey = j.key; slowProc.card = j.args[0]
+        slowProc.command = ["sh", app.api].concat(j.args)
+        slowProc.running = true
+    }
+    Process {
+        id: slowProc
+        property string card: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const r = app.parse(text, null)
+                const m = Object.assign({}, app.slowMsgs)
+                m[slowProc.card] = (r && r.msg) ? r.msg : ""
+                app.slowMsgs = m
+                app.lastState = ""; app.refresh()
+                app.nextSlow()
+            }
+        }
+    }
+    function addVpn() {
+        callApi(["vpn", "files"], t => {
+            const files = app.parse(t, [])
+            if (files.length === 0) { const m = Object.assign({}, app.slowMsgs); m.vpn = "No .ovpn or WireGuard .conf file found in Downloads, Documents or your home folder. Put it there first."; app.slowMsgs = m; return }
+            app.pickKind = "vpn"
+            picker.open("Add a VPN", files.map(f => ({ label: f.replace(Quickshell.env("HOME"), "~"), value: f })), { hint: "OpenVPN (.ovpn) and WireGuard (.conf) files from Downloads, Documents and your home folder." })
+        })
+    }
+    function pickProfile(card) {
+        pickKind = "profile:" + card.name
+        picker.open("Mode of " + card.desc, card.profiles.map(p => ({ label: p.desc + (p.name === card.active ? "   (now)" : ""), value: p.name })), { hint: "Off switches the card off." })
+    }
     function picked(value) {
+        if (pickKind === "vpn") { slow(["vpn", "import", value], "import"); return }
+        if (pickKind.indexOf("profile:") === 0) { act(["sound", "profile", pickKind.substring(8), value]); return }
         if (pickKind.indexOf("disp:") === 0) { displayPage.picked(pickKind.substring(5), value); return }
         if (pickKind === "layout") { act(["layout", "add", value]); return }
         if (pickKind.indexOf("role:") === 0) { act(["apps", "set", pickKind.substring(5), value]); reloadApps.restart(); return }
@@ -699,6 +743,18 @@ PanelWindow {
                     visible: app.page === 2
                     Layout.fillWidth: true; spacing: 16
 
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf072"; title: "Airplane mode"
+                        subtitle: app.st.airplane ? "On: Wi-Fi and Bluetooth are off. Switching it off turns back on what was on before."
+                                                  : "Switches Wi-Fi, mobile data and Bluetooth off at once."
+                        UiRow {
+                            theme: app.theme; title: "Airplane mode"
+                            Toggle { theme: app.theme; on: app.st.airplane === true
+                                     onToggled: { app.act(["airplane", app.st.airplane ? "off" : "on"]); wifiReload.restart() } }
+                        }
+                    }
+
                     WifiCard {
                         theme: app.theme
                         radio: app.st.wifiRadio !== false
@@ -721,6 +777,16 @@ PanelWindow {
                             UiButton { theme: app.theme; kind: "ghost"; text: "Save a report"
                                        onClicked: app.callApi(["wifi", "diagnose"], t => app.wifiReport = t.trim()) }
                         }
+                    }
+
+                    VpnCard {
+                        theme: app.theme
+                        vpns: app.st.vpns || []
+                        busy: slowProc.card === "vpn" ? app.slowKey : ""
+                        msg: app.slowMsgs.vpn || ""
+                        onActRequested: args => app.act(args)
+                        onSlowRequested: (args, key) => app.slow(args, key)
+                        onAddRequested: app.addVpn()
                     }
 
                     UiCard {
@@ -804,26 +870,11 @@ PanelWindow {
                 ColumnLayout {
                     visible: app.page === 3
                     Layout.fillWidth: true; spacing: 16
-                    UiCard {
+                    SoundMixer {
                         theme: app.theme
-                        icon: "\uf028"; title: "Where the sound goes"
-                        Repeater {
-                            model: app.st.sinks
-                            delegate: Rectangle {
-                                id: srow
-                                required property var modelData
-                                readonly property bool sel: modelData.name === app.st.defaultSink
-                                Layout.fillWidth: true; implicitHeight: 42
-                                color: sel ? Qt.rgba(1, 1, 1, 0.07) : (sarea.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
-                                Rectangle { width: 3; height: parent.height; color: app.theme.icon; visible: srow.sel }
-                                Text { anchors { left: parent.left; leftMargin: 16; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                                       text: srow.modelData.desc; elide: Text.ElideRight
-                                       color: srow.sel ? app.theme.bright : app.theme.fg
-                                       font.family: app.theme.font; font.pixelSize: app.theme.size }
-                                MouseArea { id: sarea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                            onClicked: app.act(["audio", "sink", srow.modelData.name]) }
-                            }
-                        }
+                        sound: app.st.sound
+                        onActRequested: args => app.act(args)
+                        onProfilePickRequested: card => app.pickProfile(card)
                     }
                     UiCard {
                         theme: app.theme
@@ -1044,6 +1095,18 @@ PanelWindow {
                     Layout.fillWidth: true; spacing: 16
                     UiCard {
                         theme: app.theme
+                        icon: "\uf0ea"; title: "Clipboard history"
+                        subtitle: "SUPER + V shows what you copied before. Passwords you copy are remembered too: switch it off or clear it when you like."
+                        UiRow {
+                            theme: app.theme; title: "Remember what I copy"
+                            subtitle: app.st.clipboard.on ? app.st.clipboard.count + " items remembered." : "Off: nothing is remembered."
+                            Toggle { theme: app.theme; on: app.st.clipboard.on; onToggled: app.act(["clipboard", app.st.clipboard.on ? "off" : "on"]) }
+                        }
+                        UiButton { theme: app.theme; kind: "danger"; icon: "\uf1f8"; text: "Clear the history now"
+                                   active: app.st.clipboard.count > 0; onClicked: app.act(["clipboard", "clear"]) }
+                    }
+                    UiCard {
+                        theme: app.theme
                         icon: "\uf030"; title: "Camera"
                         subtitle: "Switching the camera off blocks it for every app (the driver is unloaded). Apps that run in a Flatpak sandbox can also be allowed or blocked one by one."
                         UiRow {
@@ -1235,6 +1298,15 @@ PanelWindow {
                     visible: app.page === 10
                     Layout.fillWidth: true; spacing: 16
 
+                    BluetoothCard {
+                        theme: app.theme
+                        bt: app.st.bt
+                        busy: slowProc.card === "bt" ? app.slowKey : ""
+                        msg: app.slowMsgs.bt || ""
+                        onActRequested: args => app.act(args)
+                        onSlowRequested: (args, key) => app.slow(args, key)
+                    }
+
                     UiCard {
                         theme: app.theme
                         icon: "\uf10b"; title: "Phone"
@@ -1353,10 +1425,85 @@ PanelWindow {
                     }
                 }
 
+                // =================================================== NOTIFICATIONS (page 11)
+                ColumnLayout {
+                    visible: app.page === 11
+                    Layout.fillWidth: true; spacing: 16
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf0f3"; title: "Notifications"
+                        UiRow {
+                            theme: app.theme; title: "Do not disturb"
+                            subtitle: app.st.notify.dnd ? "On: no popups (urgent ones like low battery still show)." : "Off: notifications pop up."
+                            Toggle { theme: app.theme; on: app.st.notify.dnd; onToggled: app.act(["notify", "set", "dnd", app.st.notify.dnd ? "off" : "on"]) }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "How long a popup stays"
+                            subtitle: "The line at the bottom of a popup counts down; it waits while the mouse is over it."
+                            UiSegment {
+                                theme: app.theme; current: app.st.notify.seconds
+                                options: [ { label: "5 s", value: 5 }, { label: "10 s", value: 10 }, { label: "20 s", value: 20 }, { label: "30 s", value: 30 }, { label: "Until I close it", value: 0 } ]
+                                onPicked: v => app.act(["notify", "set", "seconds", String(v)])
+                            }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Where they appear"
+                            UiSegment {
+                                theme: app.theme; current: app.st.notify.position
+                                options: [ { label: "Top right", value: "top-right" }, { label: "Top left", value: "top-left" },
+                                           { label: "Bottom right", value: "bottom-right" }, { label: "Bottom left", value: "bottom-left" } ]
+                                onPicked: v => app.act(["notify", "set", "position", v])
+                            }
+                        }
+                        UiRow {
+                            theme: app.theme; title: "Sound"; subtitle: "A short sound with every notification."
+                            Toggle { theme: app.theme; on: app.st.notify.sound; onToggled: app.act(["notify", "set", "sound", app.st.notify.sound ? "off" : "on"]) }
+                        }
+                        UiButton { theme: app.theme; text: "Send a test notification"; onClicked: app.act(["notify", "test"]) }
+                    }
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf00a"; title: "Apps"
+                        subtitle: app.st.notify.apps.length === 0 ? "Apps appear here after they send their first notification."
+                                  : "Switch an app off to hide its notifications."
+                        Repeater {
+                            model: app.st.notify.apps
+                            delegate: UiRow {
+                                id: nrow2
+                                required property var modelData
+                                readonly property bool muted: app.st.notify.muted.indexOf(modelData) >= 0
+                                theme: app.theme; title: modelData; subtitle: muted ? "Hidden" : "Shown"
+                                Toggle { theme: app.theme; on: !nrow2.muted; onToggled: app.act(["notify", nrow2.muted ? "unmute" : "mute", nrow2.modelData]) }
+                            }
+                        }
+                    }
+                }
+
                 // =================================================== SYSTEM
                 ColumnLayout {
                     visible: app.page === 9
                     Layout.fillWidth: true; spacing: 16
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf011"; title: "Screen off and sleep"
+                        subtitle: "When nothing happens for a while. Never = it stays on (the default). A playing video or game keeps it on anyway. Closing the laptop lid still sleeps."
+                        Repeater {
+                            model: [ { key: "screen", title: "Turn the screen off after", sub: "It dims 20 seconds before, so a move of the mouse keeps it on." },
+                                     { key: "lock", title: "Lock after", sub: "Asks for your password to come back." },
+                                     { key: "sleep", title: "Sleep after", sub: "Saves power; it wakes with a key or the power button. (No hibernation.)" } ]
+                            delegate: UiRow {
+                                id: prow2
+                                required property var modelData
+                                theme: app.theme; title: modelData.title; subtitle: modelData.sub
+                                UiSegment {
+                                    theme: app.theme; current: app.st.power[prow2.modelData.key]
+                                    options: [ { label: "Never", value: 0 }, { label: "1 min", value: 60 }, { label: "5 min", value: 300 }, { label: "10 min", value: 600 },
+                                               { label: "15 min", value: 900 }, { label: "30 min", value: 1800 }, { label: "1 h", value: 3600 } ]
+                                    onPicked: v => app.act(["power", "set", prow2.modelData.key, String(v)])
+                                }
+                            }
+                        }
+                    }
                     UiCard {
                         theme: app.theme
                         icon: "\uf023"; title: "Password dialog"

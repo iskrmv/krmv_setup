@@ -10,6 +10,7 @@
 #   wifi.sh auto <uuid> yes|no  connect by itself or not
 #   wifi.sh power on|off        Wi-Fi radio
 #   wifi.sh radio               prints on / off
+#   wifi.sh airplane on|off|state   airplane mode: Wi-Fi, mobile data and Bluetooth off; off again = back to how they were
 #   wifi.sh diagnose            writes wifi-diagnose.txt (Wi-Fi card, driver, what happened before the last freeze)
 #
 # Every nmcli call has a time limit, so nothing here can hang Settings or the bar. A new "join" stops an older one
@@ -93,6 +94,33 @@ join() {
   return 1
 }
 
+# airplane mode. What was on before is remembered, so switching it off turns on only what was on (Bluetooth stays off if it was off).
+AIR="$STATE/airplane"
+bt_on() { timeout 5 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; }
+airplane() {
+  case "$1" in
+    on)
+      [ -f "$AIR" ] && { echo ok; return 0; }
+      w=off; [ "$(nm radio wifi)" = enabled ] && w=on
+      b=off; bt_on && b=on
+      printf 'wifi=%s\nbt=%s\n' "$w" "$b" > "$AIR"
+      nm radio all off >/dev/null
+      timeout 5 bluetoothctl power off >/dev/null 2>&1
+      rfkill block bluetooth 2>/dev/null
+      echo ok ;;
+    off)
+      [ -f "$AIR" ] || { echo ok; return 0; }
+      w="$(sed -n 's/^wifi=//p' "$AIR")"; b="$(sed -n 's/^bt=//p' "$AIR")"
+      rm -f "$AIR"
+      nm radio wwan on >/dev/null
+      [ "$w" = off ] || nm radio wifi on >/dev/null
+      rfkill unblock bluetooth 2>/dev/null
+      if [ "$b" = on ]; then sleep 1; timeout 5 bluetoothctl power on >/dev/null 2>&1; fi
+      echo ok ;;
+    *) if [ -f "$AIR" ]; then echo on; else echo off; fi ;;
+  esac
+}
+
 diagnose() {
   f="$STATE/wifi-diagnose.txt"
   {
@@ -119,6 +147,7 @@ case "$1" in
   auto)    nm connection modify uuid "$2" connection.autoconnect "$3" >/dev/null || pkexec nmcli connection modify uuid "$2" connection.autoconnect "$3" >/dev/null 2>&1; echo ok ;;
   power)   nm radio wifi "$2" >/dev/null; echo ok ;;
   radio)   [ "$(nm radio wifi)" = enabled ] && echo on || echo off ;;
+  airplane) airplane "$2" ;;
   diagnose) diagnose ;;
-  *) echo "Usage: $0 list [scan] | join <ssid> [password] | down <uuid> | forget <uuid> | auto <uuid> yes|no | power on|off | radio | diagnose"; exit 1 ;;
+  *) echo "Usage: $0 list [scan] | join <ssid> [password] | down <uuid> | forget <uuid> | auto <uuid> yes|no | power on|off | radio | airplane on|off|state | diagnose"; exit 1 ;;
 esac

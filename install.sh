@@ -119,6 +119,8 @@ fi
 if [ -z "${SKIP_PACKAGES:-}" ]; then
   say "Installing extra Nerd Fonts (choose them in Settings > Appearance)"
   "${PAC[@]}" ttf-firacode-nerd ttf-hack-nerd ttf-sourcecodepro-nerd || warn "Could not install the extra fonts - the default font still works"
+  # VPN files (.ovpn) in Settings > Network > VPN; WireGuard is built into NetworkManager.
+  "${PAC[@]}" networkmanager-openvpn || warn "Could not install OpenVPN support - the rest of the setup still works"
 fi
 
 # ------------------------------------------------------------------ 1b. Arithmetic calculator
@@ -536,6 +538,8 @@ fi
 # The installed copies above are the defaults again: put back the font and cursor chosen in Settings > Appearance (the first
 # time this writes the defaults).
 sh "$CFG/hypr/scripts/appearance.sh" apply || warn "Could not apply the saved fonts and cursor"
+# hypridle.conf was copied fresh too: write it again from Settings > System > Screen off and sleep (default: never)
+sh "$CFG/hypr/scripts/power.sh" apply || warn "Could not write the screen-off / sleep settings"
 
 # ------------------------------------------------------------------ done
 say "Done"

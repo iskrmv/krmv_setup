@@ -61,6 +61,9 @@ state() {
       [ "$dns_host" = dns.adguard.com ] && dns_host=dns.adguard-dns.com
     fi
     netmerge="$(sh "$S/netmerge.sh" state 2>/dev/null)"; [ -n "$netmerge" ] || netmerge='{"installed":false}'
+    airplane=false; [ "$(sh "$S/wifi.sh" airplane state 2>/dev/null)" = on ] && airplane=true
+    vpns="$(sh "$S/vpn.sh" list 2>/dev/null)"; [ -n "$vpns" ] || vpns='[]'
+    add "$(jq -n -c --argjson a "$airplane" --argjson v "$vpns" '{airplane: $a, vpns: $v}')"
     add "$(jq -n -c --argjson wifiRadio "$wifi_radio" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" --argjson nm "$netmerge" \
       '{wifiRadio: $wifiRadio, dnsOn: $dnsOn, dnsHost: $dnsHost, netMerge: $nm}')"
   fi
@@ -69,7 +72,8 @@ state() {
     sinks="$(pactl --format=json list sinks 2>/dev/null | jq -c '[.[] | {name, desc: .description}]' 2>/dev/null)"; [ -n "$sinks" ] || sinks='[]'
     defsink="$(pactl get-default-sink 2>/dev/null)"
     plug="$(sh "$S/plug-sound.sh" json 2>/dev/null)"; [ -n "$plug" ] || plug='{"enabled":true,"power":true,"usb":true,"style":"classic","volume":70,"themeOk":true,"customOk":false}'
-    add "$(jq -n -c --argjson sinks "$sinks" --arg defsink "$defsink" --argjson plug "$plug" '{sinks: $sinks, defaultSink: $defsink, plug: $plug}')"
+    sound="$(sh "$S/sound.sh" state 2>/dev/null)"; [ -n "$sound" ] || sound='{"outputs":[],"inputs":[],"cards":[],"apps":[]}'
+    add "$(jq -n -c --argjson sinks "$sinks" --arg defsink "$defsink" --argjson plug "$plug" --argjson sound "$sound" '{sinks: $sinks, defaultSink: $defsink, plug: $plug, sound: $sound}')"
   fi
 
   if want 4; then                                                      # ---- Input
@@ -93,7 +97,8 @@ state() {
       *masked*) loc=off ;;
       *"No such file"*|*"not-found"*|*"does not exist"*) loc=missing ;;
     esac
-    add "$(jq -n -c --argjson geo "$geo" --arg loc "$loc" '{geo: $geo, locState: $loc}')"
+    clip="$(sh "$S/clipboard.sh" state 2>/dev/null)"; [ -n "$clip" ] || clip='{"on":true,"count":0}'
+    add "$(jq -n -c --argjson geo "$geo" --arg loc "$loc" --argjson clip "$clip" '{geo: $geo, locState: $loc, clipboard: $clip}')"
   fi
 
   if want 9; then                                                      # ---- System
@@ -102,6 +107,8 @@ state() {
     an_preset=; an_window=; an_workspace=; loadconf "$STATE/animations.conf" an_
     add "$(jq -n -c --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "${an_preset:-sharp}" --arg awin "${an_window:-auto}" --arg aws "${an_workspace:-auto}" \
       '{polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}}')"
+    power="$(sh "$S/power.sh" get 2>/dev/null)"; [ -n "$power" ] || power='{"screen":0,"lock":0,"sleep":0}'
+    add "$(jq -n -c --argjson p "$power" '{power: $p}')"
   fi
 
   if want 10; then                                                     # ---- Devices (phone + USB drives)
@@ -114,6 +121,13 @@ state() {
     usb="$(sh "$S/usb-mount.sh" state 2>/dev/null)"; [ -n "$usb" ] || usb='{"auto":false,"dir":"system","helper":false,"drives":[]}'
     add "$(jq -n -c --argjson pmAuto "$pm_auto" --argjson pmMounted "$pm_mounted" --argjson pmTool "$pm_tool" --arg pmDir "$pm_dir" --argjson usb "$usb" --argjson phones "$phones" \
       '{phone: {auto: $pmAuto, mounted: $pmMounted, tool: $pmTool, dir: $pmDir, list: $phones}, usb: $usb}')"
+    bt="$(sh "$S/bt.sh" state 2>/dev/null)"; [ -n "$bt" ] || bt='{"present":false,"powered":false,"discoverable":false,"name":"","devices":[]}'
+    add "$(jq -n -c --argjson bt "$bt" '{bt: $bt}')"
+  fi
+
+  if want 11; then                                                     # ---- Notifications
+    nt="$(sh "$S/notify.sh" get 2>/dev/null)"; [ -n "$nt" ] || nt='{"dnd":false,"seconds":10,"position":"top-right","sound":false,"muted":[],"apps":[]}'
+    add "$(jq -n -c --argjson n "$nt" '{notify: $n}')"
   fi
 
   printf '%s\n' "$out"
@@ -254,6 +268,13 @@ case "${1:-state}" in
     esac ;;
   wifi)          # wifi list [scan] | join <ssid> [password] | down|forget <uuid> | auto <uuid> yes|no | power on|off   (scripts/wifi.sh)
     shift; sh "$S/wifi.sh" "$@" ;;
+  power)         shift; sh "$S/power.sh" "$@" ;;                         # set screen|lock|sleep <seconds>
+  airplane)      sh "$S/wifi.sh" airplane "$2" ;;                         # on | off
+  vpn)           shift; sh "$S/vpn.sh" "$@" ;;                            # list | up|down|delete <uuid> | files | import <file>
+  bt)            shift; sh "$S/bt.sh" "$@" ;;                             # see scripts/bt.sh
+  clipboard)     sh "$S/clipboard.sh" "$2" >/dev/null 2>&1 ;;             # on | off | clear
+  sound)         shift; sh "$S/sound.sh" "$@" ;;                          # see scripts/sound.sh
+  notify)        shift; sh "$S/notify.sh" "$@" ;;                         # set <key> <value> | mute|unmute <app> | test
   audio)         # audio boost | diagnostics | sink <name>
     case "$2" in
       boost) sh "$S/audio.sh" boost ;;
@@ -272,5 +293,5 @@ case "${1:-state}" in
       plug-sounds) mkdir -p "$STATE/sounds"; sh "$S/run-in-terminal.sh" yazi "$STATE/sounds" ;;
       netmerge)   sh "$S/run-in-terminal.sh" bash -c "net-merge list; echo; net-merge status; echo; read -r -p 'Press Enter to close ' _" ;;
     esac ;;
-  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | location | phone | usb | plug | appearance | netmerge | wifi | audio | open"; exit 1 ;;
+  *) echo "Usage: $0 state | toggle-night | toggle-mouse | polkit | stretch | dns | display | geo | location | phone | usb | plug | appearance | netmerge | wifi | airplane | vpn | bt | clipboard | sound | notify | power | audio | open"; exit 1 ;;
 esac

@@ -3,8 +3,7 @@ hl.on("hyprland.start", function()
   hl.exec_cmd("sh ~/.config/hypr/scripts/dark-mode.sh")           -- dark mode for every app and website
   hl.exec_cmd("sh ~/.config/hypr/scripts/wallpaper.sh")           -- desktop wallpaper: restores your last one (still or animated)
   hl.exec_cmd("qs -p ~/.config/hypr/theme/quickshell/shell.qml")  -- bar + notifications (Quickshell)
-  hl.exec_cmd("wl-paste --type text --watch cliphist store")      -- clipboard history (text)
-  hl.exec_cmd("wl-paste --type image --watch cliphist store")     -- clipboard history (images)
+  hl.exec_cmd("sh ~/.config/hypr/scripts/clipboard.sh start")    -- clipboard history (text + images), unless switched off in Settings > Privacy
   hl.exec_cmd("blueman-applet")                                   -- bluetooth pairing agent (for PIN dialogs)
   hl.exec_cmd("hypridle")                                         -- locks the screen before sleep / lid close
   -- polkit password dialog: it is part of the Quickshell bar (theme/quickshell/PolkitDialog.qml), which falls back to hyprpolkitagent by itself

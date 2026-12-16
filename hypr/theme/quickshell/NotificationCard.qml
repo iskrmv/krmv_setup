@@ -72,9 +72,11 @@ Rectangle {
     Timer { id: focusTimer; interval: 80; onTriggered: replyInput.forceActiveFocus() }
 
     // The countdown. It pauses while the mouse is over the card.
+    // duration 0 = stays until you close it (Settings > Notifications)
     NumberAnimation on remaining {
         from: 1; to: 0
-        duration: card.duration
+        running: card.duration > 0
+        duration: Math.max(1, card.duration)
         paused: hover.hovered || replyInput.activeFocus      // no countdown while you read or type
         onFinished: card.notif.expire()
     }
@@ -222,6 +224,7 @@ Rectangle {
     Rectangle {
         anchors { left: parent.left; bottom: parent.bottom }
         height: 3
+        visible: card.duration > 0
         width: parent.width * card.remaining
         color: card.critical ? card.theme.red : card.theme.icon
     }
