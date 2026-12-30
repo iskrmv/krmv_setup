@@ -75,21 +75,23 @@ PanelWindow {
     // the order in the sidebar (the numbers are the pages above: new pages are added at the end, so nothing else moves)
     readonly property var sideOrder: [0, 1, 2, 10, 3, 11, 4, 5, 6, 7, 8, 9]
     readonly property var pages: [
-        { name: "Display",  icon: "\uf108", desc: "Arrange your screens, resolution, refresh rate, scale, rotation and stretched games." },
-        { name: "Appearance", icon: "\uf1fc", desc: "Colours, glass, fonts and the mouse cursor." },
-        { name: "Network",  icon: "\uf1eb", desc: "Airplane mode, Wi-Fi, VPN, private DNS and net-merge." },
-        { name: "Sound",    icon: "\uf028", desc: "Where the sound goes, plug sounds and how loud your laptop can be." },
-        { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard layouts." },
-        { name: "Widgets",  icon: "\uf009", desc: "What lives on your desktop and in the top bar." },
-        { name: "Privacy",  icon: "\uf124", desc: "Camera, location and the clipboard history." },
-        { name: "Apps",     icon: "\uf00a", desc: "Which app opens what." },
-        { name: "Shortcuts", icon: "\uf11c", desc: "Every keyboard shortcut. Click Change, then press the new keys." },
-        { name: "System",   icon: "\uf013", desc: "Screen off and sleep, animations, battery, the password dialog and tidying up." },
-        { name: "Devices",  icon: "\uf287", desc: "Bluetooth, your phone and USB drives." },
-        { name: "Notifications", icon: "\uf0f3", desc: "Do not disturb, how long they stay, where they appear, and which apps may send them." }
+        { name: "Display",  icon: "\uf108", desc: "Screens, resolution, scale and night mode" },
+        { name: "Appearance", icon: "\uf1fc", desc: "Colours, fonts and cursor" },
+        { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi, VPN and DNS" },
+        { name: "Sound",    icon: "\uf028", desc: "Outputs, microphones and app volumes" },
+        { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard" },
+        { name: "Widgets",  icon: "\uf009", desc: "Desktop and top bar" },
+        { name: "Privacy",  icon: "\uf124", desc: "Clipboard, camera and location" },
+        { name: "Apps",     icon: "\uf00a", desc: "Default apps" },
+        { name: "Shortcuts", icon: "\uf11c", desc: "Keyboard shortcuts" },
+        { name: "System",   icon: "\uf013", desc: "Sleep, animations, battery and cleanup" },
+        { name: "Devices",  icon: "\uf287", desc: "Bluetooth, phone and USB drives" },
+        { name: "Notifications", icon: "\uf0f3", desc: "Popups, position and apps" }
     ]
 
-    screen: Quickshell.screens[0]
+    // on the screen you are using; stays there while it is open. If that screen is switched off, it moves to the first one.
+    property string onScreen: ""
+    screen: { for (const s of Quickshell.screens) if (s.name === app.onScreen) return s; return Quickshell.screens[0] }
     anchors { left: true; right: true; top: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
@@ -99,7 +101,7 @@ PanelWindow {
     Reveal { id: rev; motion: app.theme.motion; open: app.open; showMs: 170; from: 0.96 }
     color: "transparent"
 
-    onOpenChanged: if (open) pageEntered(); else { captureId = ""; picker.close() }
+    onOpenChanged: if (open) { dispMsg = ""; pageEntered() } else { captureId = ""; picker.close() }
     onPageChanged: {
         flick.contentY = 0
         if (open && theme.motion) { fade.stop(); pageCol.opacity = 0; fadeWait.restart() }      // the window itself is still opening: one effect is enough
@@ -196,7 +198,7 @@ PanelWindow {
             const names = parse(t, [])
             picker.open(kind === "terminal" ? "Terminal font" : "Desktop font",
                         names.map(n => ({ label: n, value: n, family: n })),
-                        { fontPreview: true, hint: kind === "terminal" ? "Only fixed-width fonts are listed. Every name is shown in its own font." : "Every name is shown in its own font." })
+                        { fontPreview: true, hint: kind === "terminal" ? "Fixed-width fonts only" : "" })
         })
     }
     function pickLayout() {
@@ -240,12 +242,12 @@ PanelWindow {
             const files = app.parse(t, [])
             if (files.length === 0) { const m = Object.assign({}, app.slowMsgs); m.vpn = "No .ovpn or WireGuard .conf file found in Downloads, Documents or your home folder. Put it there first."; app.slowMsgs = m; return }
             app.pickKind = "vpn"
-            picker.open("Add a VPN", files.map(f => ({ label: f.replace(Quickshell.env("HOME"), "~"), value: f })), { hint: "OpenVPN (.ovpn) and WireGuard (.conf) files from Downloads, Documents and your home folder." })
+            picker.open("Add a VPN", files.map(f => ({ label: f.replace(Quickshell.env("HOME"), "~"), value: f })), { hint: "Files in Downloads, Documents and your home folder" })
         })
     }
     function pickProfile(card) {
         pickKind = "profile:" + card.name
-        picker.open("Mode of " + card.desc, card.profiles.map(p => ({ label: p.desc + (p.name === card.active ? "   (now)" : ""), value: p.name })), { hint: "Off switches the card off." })
+        picker.open("Mode of " + card.desc, card.profiles.map(p => ({ label: p.desc + (p.name === card.active ? "   (now)" : ""), value: p.name })), { hint: "" })
     }
     function picked(value) {
         if (pickKind === "vpn") { slow(["vpn", "import", value], "import"); return }
@@ -326,13 +328,13 @@ PanelWindow {
     function pickApp(role) {
         pickKind = "role:" + role.id
         picker.open("Default for: " + role.label, appItems(role.candidates),
-                    { hint: "Apps that can open this kind of file are first. \"(other app)\" ones do not list it, but you can still choose them." })
+                    { hint: "" })
     }
     function pickMime(mime) {
         pickKind = "mime:" + mime
         callApi(["mime", "candidates", mime], t => {
             picker.open("Default for: " + mime, appItems(parse(t, [])),
-                        { hint: "Apps that can open this kind of file are first. \"(other app)\" ones do not list it, but you can still choose them." })
+                        { hint: "" })
         })
     }
     function loadBinds() {
@@ -400,21 +402,35 @@ PanelWindow {
     property int dispLeft: 0
     property string dispMsg: ""
     signal identifyScreens()
+    property bool dispApplying: false              // display.sh is changing the screens and checking the result
     function applyDisplay(lines) {
-        dispMsg = ""
+        dispMsg = ""; dispApplying = true
         callApi(["display", "apply", lines], t => {
             const r = t.trim()
             if (r === "ok") { app.dispPending = true; app.dispLeft = 15 }
-            else app.dispMsg = r !== "" ? r : "no answer"
-            app.lastState = ""; app.refresh()
+            else app.dispMsg = r !== "" ? r : "Hyprland did not answer."
+            app.reloadScreens()
         })
     }
     function resetDisplay() {
-        dispMsg = ""
-        callApi(["display", "reset"], t => { if (t.trim() === "ok") { app.dispPending = true; app.dispLeft = 15 } else app.dispMsg = t.trim(); app.lastState = ""; app.refresh() })
+        dispMsg = ""; dispApplying = true
+        callApi(["display", "reset"], t => { if (t.trim() === "ok") { app.dispPending = true; app.dispLeft = 15 } else app.dispMsg = t.trim(); app.reloadScreens() })
     }
+    // the page keeps showing the draft until the new state of the screens is here (it used to jump back to the old values for a moment)
+    function reloadScreens() {
+        callApi(["state", "0"], t => { const s = app.parse(t, null); if (s) { app.st = Object.assign({}, app.st, s); app.lastState = "" } app.dispApplying = false })
+    }
+    function displayModeTo(id) {
+        dispMsg = ""; dispApplying = true
+        callApi(["displaymode", id], t => { app.dispMsg = t.trim(); app.reloadScreens() })
+    }
+    function forgetMode(screen, mode) { callApi(["display", "forget", screen, mode], t => app.reloadScreens()) }
     function keepDisplay() { if (!dispPending) return; dispPending = false; act(["display", "keep"]) }
-    function revertDisplay() { if (!dispPending) return; dispPending = false; act(["display", "revert"]) }
+    function revertDisplay() {
+        if (!dispPending) return
+        dispPending = false; dispApplying = true
+        callApi(["display", "revert"], t => app.reloadScreens())
+    }
     Timer { interval: 1000; running: app.dispPending; repeat: true
         onTriggered: { app.dispLeft -= 1; if (app.dispLeft <= 0) app.revertDisplay() } }
 
@@ -522,12 +538,13 @@ PanelWindow {
             height: Math.max(40, flick.height * flick.height / Math.max(1, flick.contentHeight))
             y: (flick.height - height) * Math.max(0, Math.min(1, flick.contentY / Math.max(1, flick.contentHeight - flick.height)))
         }
+        Item { id: displayBar; z: 3; anchors { left: side.right; right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 } }      // Display: Apply / Keep
         // ===== page =====
         Flickable {
             id: flick
             anchors { left: side.right; right: parent.right; top: parent.top; bottom: parent.bottom }
             contentWidth: width
-            contentHeight: pageCol.implicitHeight + 64
+            contentHeight: pageCol.implicitHeight + 64 + (displayBar.children.length > 0 && displayBar.children[0].visible ? 62 : 0)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
@@ -566,7 +583,10 @@ PanelWindow {
                         pending: app.dispPending
                         pendingLeft: app.dispLeft
                         message: app.dispMsg
-                        onModeRequested: id => app.act(["displaymode", id])
+                        applying: app.dispApplying
+                        barHost: displayBar
+                        onForgetRequested: (screen, mode) => app.forgetMode(screen, mode)
+                        onModeRequested: id => app.displayModeTo(id)
                         onApplyRequested: lines => app.applyDisplay(lines)
                         onKeepRequested: app.keepDisplay()
                         onRevertRequested: app.revertDisplay()
@@ -579,7 +599,7 @@ PanelWindow {
                         theme: app.theme
                         icon: "\uf186"; title: "Night mode"
                         UiRow {
-                            theme: app.theme; title: "Warmer colors in the evening"; subtitle: "Less blue light for your eyes. Applies to the whole screen."
+                            theme: app.theme; title: "Warmer colors in the evening"
                             Toggle { theme: app.theme; on: app.st.night; onToggled: app.act(["toggle-night"]) }
                         }
                     }
@@ -587,16 +607,14 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf0b2"; title: "Stretched resolution for games"
-                        subtitle: "Play at 4:3 and stretch it over the whole 16:9 screen. Add  krmv-stretch %command%  to the game's Steam launch options once; this switch then turns it on and off for that game."
+                        subtitle: "Add this to the game's Steam launch options:  krmv-stretch %command%"
                         UiRow {
                             theme: app.theme; title: "Stretch"
                             Toggle { theme: app.theme; on: app.st.stretch.enabled; onToggled: app.act(["stretch", "enabled", app.st.stretch.enabled ? "0" : "1"]) }
                         }
                         UiRow {
                             theme: app.theme; title: "Method"
-                            subtitle: app.st.stretch.method === "gamescope"
-                                      ? "gamescope: the Steam overlay works, but some games limit the frame rate or capture the mouse differently."
-                                      : "Native Wayland (recommended): same as SDL_VIDEO_DRIVER=wayland. Full speed, normal mouse. Pick the 4:3 resolution inside the game. No Steam overlay."
+                            subtitle: app.st.stretch.method === "gamescope" ? "Steam overlay works, frame rate may be limited" : "Fastest, no Steam overlay"
                             UiSegment {
                                 theme: app.theme; current: app.st.stretch.method
                                 options: [ { label: "Native Wayland", value: "wayland" }, { label: "gamescope", value: "gamescope" } ]
@@ -605,7 +623,7 @@ PanelWindow {
                         }
                         UiRow {
                             visible: app.st.stretch.method === "gamescope"
-                            theme: app.theme; title: "Game resolution"; subtitle: "Only for the gamescope method."
+                            theme: app.theme; title: "Game resolution"
                             UiSegment {
                                 theme: app.theme; current: app.st.stretch.width + "x" + app.st.stretch.height
                                 options: [ { label: "1024x768", value: "1024x768" }, { label: "1280x960", value: "1280x960" },
@@ -624,7 +642,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\udb80\udfd8"; title: "Colours"
-                        subtitle: "The colours of the bar, panels, popups, Settings and notifications. Pick a scheme, then (if you like) your own accent colour for the icons and highlights."
                         Flow {
                             Layout.fillWidth: true; spacing: 8
                             Repeater {
@@ -685,10 +702,8 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf1fc"; title: "Glass"
-                        subtitle: "Windows can be a little see-through, with what is behind them blurred. Each one has its own switch."
                         UiRow {
                             theme: app.theme; title: "Transparency"
-                            subtitle: app.st.appearance.transparency ? "The windows let a little of what is behind them show." : "Off: the windows are solid."
                             Toggle { theme: app.theme; on: app.st.appearance.transparency
                                      onToggled: app.act(["appearance", "set", "transparency", app.st.appearance.transparency ? "off" : "on"]) }
                         }
@@ -703,7 +718,7 @@ PanelWindow {
                         }
                         UiRow {
                             theme: app.theme; title: "Blur"
-                            subtitle: app.st.appearance.transparency ? "Blurs what is behind the windows (done by Hyprland)." : "Blur is only visible when Transparency is on."
+                            subtitle: app.st.appearance.transparency ? "" : "Needs transparency"
                             Toggle { theme: app.theme; on: app.st.appearance.blur
                                      onToggled: app.act(["appearance", "set", "blur", app.st.appearance.blur ? "off" : "on"]) }
                         }
@@ -712,17 +727,16 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf031"; title: "Fonts"
-                        subtitle: "Pick from the fonts installed on this computer. Type to search: names that start with the letters come first."
                         UiRow {
                             theme: app.theme; title: "Desktop font"
-                            subtitle: app.st.appearance.font + "   (the bar, panels, Settings, the launcher and the lock screen)"
+                            subtitle: app.st.appearance.font
                             UiButton {
                                 theme: app.theme; text: "Change"; onClicked: app.pickFont("desktop")
                             }
                         }
                         UiRow {
                             theme: app.theme; title: "Terminal font"
-                            subtitle: app.st.appearance.termFont + "   (kitty; only fixed-width fonts are listed)"
+                            subtitle: app.st.appearance.termFont
                             UiButton {
                                 theme: app.theme; text: "Change"; onClicked: app.pickFont("terminal")
                             }
@@ -735,7 +749,7 @@ PanelWindow {
                         }
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.Wrap
-                            text: "The small icons in the bar come from a Nerd Font. If you pick a font without them, they are taken from your other fonts; if some look wrong, pick a font whose name ends in Nerd Font."
+                            text: "If icons look wrong, pick a font that ends in Nerd Font."
                             color: app.theme.dim
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
@@ -748,7 +762,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf245"; title: "Mouse cursor"
-                        subtitle: "The look and the size of the pointer."
                         Flow {
                             Layout.fillWidth: true; spacing: 8
                             Repeater {
@@ -772,7 +785,7 @@ PanelWindow {
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.Wrap
                             text: app.cursors.length <= 2 ? "Only the built-in cursor is installed. More: yay -S bibata-cursor-theme-bin (or run the setup installer again). Apps that are already open may keep the old cursor until you restart them."
-                                                          : "Apps that are already open may keep the old cursor until you restart them."
+                                                          : "Open apps change after a restart"
                             color: app.theme.dim
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
@@ -786,8 +799,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf072"; title: "Airplane mode"
-                        subtitle: app.st.airplane ? "On: Wi-Fi and Bluetooth are off. Switching it off turns back on what was on before."
-                                                  : "Switches Wi-Fi, mobile data and Bluetooth off at once."
                         UiRow {
                             theme: app.theme; title: "Airplane mode"
                             Toggle { theme: app.theme; on: app.st.airplane === true
@@ -812,8 +823,8 @@ PanelWindow {
                         onScanRequested: app.loadWifi(true)
                         UiRow {
                             theme: app.theme; title: "Wi-Fi problem?"
-                            subtitle: app.wifiReport !== "" ? "Saved: " + app.wifiReport + ". Send this file if you ask for help."
-                                      : "If the laptop froze while changing networks: after the restart, save a report here (Wi-Fi card, driver, what happened before)."
+                            subtitle: app.wifiReport !== "" ? "Saved: " + app.wifiReport + ""
+                                      : "Collects logs into one file"
                             UiButton { theme: app.theme; kind: "ghost"; text: "Save a report"
                                        onClicked: app.callApi(["wifi", "diagnose"], t => app.wifiReport = t.trim()) }
                         }
@@ -832,7 +843,7 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf023"; title: "Private DNS"
-                        subtitle: "Encrypted DNS (DNS-over-TLS) for the whole system. Pick one provider, or turn it off to go back to your network's own DNS."
+                        subtitle: "DNS over TLS for the whole system"
                         Flow {
                             Layout.fillWidth: true; spacing: 8
                             Repeater {
@@ -863,10 +874,10 @@ PanelWindow {
                         UiBusyBar { Layout.fillWidth: true; theme: app.theme; running: app.dnsBusy !== "" }
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.Wrap
-                            text: app.dnsBusy !== "" ? "Checking the server and restarting the network. This can take up to half a minute, and the internet drops for a moment."
+                            text: app.dnsBusy !== "" ? "Switching. This can take half a minute."
                                   : app.dnsMsg !== "" ? app.dnsMsg
-                                  : app.st.dnsOn ? "Using " + (app.st.dnsHost !== "" ? app.st.dnsHost : "a custom server") + ". Changing it asks for your password."
-                                  : "Off: your network's own DNS is used. Changing it asks for your password."
+                                  : app.st.dnsOn ? "Using " + (app.st.dnsHost !== "" ? app.st.dnsHost : "a custom server") 
+                                  : "Off"
                             color: (app.dnsBusy === "" && app.dnsMsg !== "") ? (app.dnsOk ? (app.dnsWarn ? "#e0af68" : app.theme.icon) : app.theme.red) : app.theme.dim
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
@@ -876,16 +887,15 @@ PanelWindow {
                         visible: app.st.netMerge.installed === true
                         theme: app.theme
                         icon: "\uf0ec"; title: "Net-merge"
-                        subtitle: "Uses Wi-Fi and a phone (USB tethering) or an Ethernet cable at the same time, so downloads get the speed of all of them. It needs two connections that both have internet."
+                        subtitle: "Combines two internet connections, for example Wi-Fi and USB tethering"
                         UiRow {
                             theme: app.theme; title: "Merge my connections"
-                            subtitle: app.st.netMerge.running ? "Running. Its icon is in the tray: right-click it for speeds and options." : "Not running."
+                            subtitle: app.st.netMerge.running ? "Running" : "Off"
                             Toggle { theme: app.theme; on: app.st.netMerge.running === true
                                      onToggled: app.act(["netmerge", app.st.netMerge.running ? "stop" : "start"]) }
                         }
                         UiRow {
                             theme: app.theme; title: "Start it when I log in"
-                            subtitle: "If it ever stops by itself, it is started again (and it can never use more than 1.5 GB of memory)."
                             Toggle { theme: app.theme; on: app.st.netMerge.autostart === true
                                      onToggled: app.act(["netmerge", "autostart", app.st.netMerge.autostart ? "off" : "on"]) }
                         }
@@ -918,7 +928,7 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf028"; title: "Laptop speakers too quiet?"
-                        subtitle: "If headphones are loud but the speakers are weak, a hidden volume level is low. This raises every one of them to 100% and keeps it after a restart."
+                        subtitle: "Raises the hidden hardware levels to 100%"
                         RowLayout {
                             spacing: 8
                             UiButton { theme: app.theme; kind: "primary"; icon: "\uf028"; text: "Raise all levels to 100%"; onClicked: app.act(["audio", "boost"]) }
@@ -928,32 +938,31 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf1e6"; title: "Plug sounds"
-                        subtitle: "A short sound when the charger or a USB device is plugged in or unplugged."
                         UiRow {
                             theme: app.theme; title: "Plug sounds"
-                            subtitle: (app.st.plug.themeOk || app.st.plug.style === "custom") ? "Switch all of them on or off." : "The sound theme is missing: run the setup installer again."
+                            subtitle: (app.st.plug.themeOk || app.st.plug.style === "custom") ? "" : "The sound theme is missing: run the setup installer again."
                             Toggle { theme: app.theme; on: app.st.plug.enabled
                                      onToggled: app.act(["plug", "set", "enabled", app.st.plug.enabled ? "0" : "1"]) }
                         }
                         UiRow {
                             visible: app.hasBattery
-                            theme: app.theme; title: "Charger"; subtitle: "When the charger is plugged in or pulled out."
+                            theme: app.theme; title: "Charger"
                             UiButton { theme: app.theme; text: "Hear it"; onClicked: app.act(["plug", "test", "power"]) }
                             Toggle { theme: app.theme; on: app.st.plug.power
                                      onToggled: app.act(["plug", "set", "power", app.st.plug.power ? "0" : "1"]) }
                         }
                         UiRow {
-                            theme: app.theme; title: "USB devices"; subtitle: "Phones, sticks, mice, keyboards. Things built into the computer stay quiet."
+                            theme: app.theme; title: "USB devices"
                             UiButton { theme: app.theme; text: "Hear it"; onClicked: app.act(["plug", "test", "usb"]) }
                             Toggle { theme: app.theme; on: app.st.plug.usb
                                      onToggled: app.act(["plug", "set", "usb", app.st.plug.usb ? "0" : "1"]) }
                         }
                         UiRow {
                             theme: app.theme; title: "Sound"
-                            subtitle: app.st.plug.style === "classic" ? "The standard power and device sounds."
+                            subtitle: app.st.plug.style === "classic" ? ""
                                       : app.st.plug.style === "device" ? "One device sound for everything."
                                       : app.st.plug.style === "soft" ? "Two quiet pops."
-                                      : "Your own files: one for plugging in, one for unplugging."
+                                      : ""
                             UiSegment {
                                 theme: app.theme; current: app.st.plug.style
                                 options: [ { label: "Classic", value: "classic" }, { label: "Device", value: "device" },
@@ -972,7 +981,7 @@ PanelWindow {
                         UiRow {
                             visible: app.st.plug.style === "custom"
                             theme: app.theme; title: "Your sounds"
-                            subtitle: app.st.plug.customOk ? "Found plug and unplug files." : "Put a file named plug.ogg (or .wav, .mp3, .flac, .opus) and one named unplug.ogg in the folder."
+                            subtitle: app.st.plug.customOk ? "Found plug and unplug files." : "Needs plug.ogg and unplug.ogg in the folder"
                             UiButton { theme: app.theme; text: "Open the folder"; onClicked: app.act(["open", "plug-sounds"]) }
                         }
                     }
@@ -985,7 +994,7 @@ PanelWindow {
                         theme: app.theme
                         icon: "\uf245"; title: "Mouse"
                         UiRow {
-                            theme: app.theme; title: "Pointer speed"; subtitle: "Slower on the left, faster on the right."
+                            theme: app.theme; title: "Pointer speed"
                             Slider {
                                 id: speed
                                 theme: app.theme; width: 200
@@ -998,7 +1007,6 @@ PanelWindow {
                         }
                         UiRow {
                             theme: app.theme; title: "Acceleration"
-                            subtitle: "Adaptive: a fast flick goes further. Flat: the cursor moves exactly as far as the mouse did."
                             UiSegment {
                                 theme: app.theme; current: app.st.input.mouseAccel
                                 options: [ { label: "Adaptive", value: "adaptive" }, { label: "Flat", value: "flat" } ]
@@ -1014,16 +1022,16 @@ PanelWindow {
                             }
                         }
                         UiRow {
-                            theme: app.theme; title: "Natural scrolling"; subtitle: "The page follows the wheel, like a phone."
+                            theme: app.theme; title: "Natural scrolling"
                             Toggle { theme: app.theme; on: app.st.input.mouseNatural; onToggled: app.act(["input", "set", "mouse_natural", app.st.input.mouseNatural ? "false" : "true"]) }
                         }
                         UiRow {
-                            theme: app.theme; title: "Left-handed"; subtitle: "Swaps the left and right buttons."
+                            theme: app.theme; title: "Left-handed"
                             Toggle { theme: app.theme; on: app.st.input.leftHanded; onToggled: app.act(["input", "set", "left_handed", app.st.input.leftHanded ? "false" : "true"]) }
                         }
                         UiRow {
                             theme: app.theme; title: "Mouse for games"
-                            subtitle: "Flat profile for every real mouse, no acceleration. The touchpad is not touched."
+                            subtitle: "No acceleration"
                             Toggle { theme: app.theme; on: app.st.mouse; onToggled: app.act(["toggle-mouse"]) }
                         }
                     }
@@ -1031,7 +1039,7 @@ PanelWindow {
                         theme: app.theme
                         icon: "\uf0c8"; title: "Touchpad"
                         UiRow {
-                            theme: app.theme; title: "Natural scrolling"; subtitle: "Two fingers up moves the page up."
+                            theme: app.theme; title: "Natural scrolling"
                             Toggle { theme: app.theme; on: app.st.input.tpNatural; onToggled: { app.touchpadNaturalChanged(!app.st.input.tpNatural); app.act(["input", "set", "tp_natural", app.st.input.tpNatural ? "false" : "true"]) } }
                         }
                         UiRow {
@@ -1071,7 +1079,7 @@ PanelWindow {
                         }
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.Wrap
-                            text: "Click a layout to remove it (one always stays). ALT + SHIFT switches between them."
+                            text: "Click a layout to remove it. ALT + SHIFT switches."
                             color: app.theme.dim
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
@@ -1084,7 +1092,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf009"; title: "On the desktop and in the bar"
-                        subtitle: "Net speed and media output are off until you switch them on."
                         Repeater {
                             model: app.widgets
                             delegate: UiRow {
@@ -1098,17 +1105,16 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf017"; title: "Clock widget"
-                        subtitle: "How the big clock on the desktop looks."
                         UiRow {
-                            theme: app.theme; title: "Show the day"; subtitle: "FRIDAY in big letters."
+                            theme: app.theme; title: "Show the day"
                             Toggle { theme: app.theme; on: app.widgetOpts.clockDay !== false; onToggled: app.optionChanged("clockDay", !(app.widgetOpts.clockDay !== false)) }
                         }
                         UiRow {
-                            theme: app.theme; title: "Show the date"; subtitle: "27 NOV 2026 under the day."
+                            theme: app.theme; title: "Show the date"
                             Toggle { theme: app.theme; on: app.widgetOpts.clockDate !== false; onToggled: app.optionChanged("clockDate", !(app.widgetOpts.clockDate !== false)) }
                         }
                         UiRow {
-                            theme: app.theme; title: "24-hour time"; subtitle: "20:22 instead of 08:22 PM."
+                            theme: app.theme; title: "24-hour time"
                             Toggle { theme: app.theme; on: app.widgetOpts.clock24h === true; onToggled: app.optionChanged("clock24h", !(app.widgetOpts.clock24h === true)) }
                         }
                         UiRow {
@@ -1132,10 +1138,10 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf0ea"; title: "Clipboard history"
-                        subtitle: "SUPER + V shows what you copied before. Passwords you copy are remembered too: switch it off or clear it when you like."
+                        subtitle: "SUPER + V. Copied passwords are remembered too."
                         UiRow {
                             theme: app.theme; title: "Remember what I copy"
-                            subtitle: app.st.clipboard.on ? app.st.clipboard.count + " items remembered." : "Off: nothing is remembered."
+                            subtitle: app.st.clipboard.on ? app.st.clipboard.count + " items" : "Off"
                             Toggle { theme: app.theme; on: app.st.clipboard.on; onToggled: app.act(["clipboard", app.st.clipboard.on ? "off" : "on"]) }
                         }
                         UiButton { theme: app.theme; kind: "danger"; icon: "\uf1f8"; text: "Clear the history now"
@@ -1144,7 +1150,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf030"; title: "Camera"
-                        subtitle: "Switching the camera off blocks it for every app (the driver is unloaded). Apps that run in a Flatpak sandbox can also be allowed or blocked one by one."
                         UiRow {
                             theme: app.theme; title: "Camera access"
                             subtitle: !app.camera.present ? "No camera found on this computer."
@@ -1169,19 +1174,18 @@ PanelWindow {
                         }
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.Wrap; color: app.theme.dim
-                            text: "Apps that are not sandboxed open the camera directly, so only the main switch above can stop them."
+                            text: "Only Flatpak apps can be blocked one by one."
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
                     }
                     UiCard {
                         theme: app.theme
                         icon: "\uf124"; title: "Location"
-                        subtitle: "Switch the whole location service off, or choose which apps may ask where you are. Changing it asks for your password."
                         UiRow {
                             theme: app.theme; title: "Location services"
                             subtitle: app.st.locState === "missing" ? "GeoClue is not installed. Run the setup installer again (package: geoclue)."
                                       : app.st.locState === "off" ? "Off: no app can find out where you are."
-                                      : "On: only the apps allowed below may ask."
+                                      : "Only the apps allowed below"
                             Toggle { theme: app.theme; on: app.st.locState === "on"; opacity: app.st.locState === "missing" ? 0.4 : 1
                                      onToggled: if (app.st.locState !== "missing") app.act(["location", app.st.locState === "on" ? "off" : "on"]) }
                         }
@@ -1220,7 +1224,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf00a"; title: "Default apps"
-                        subtitle: "Click Change, then pick the app. Type to search; apps that can open it are listed first, and every other app can be chosen too. Saved at once."
                         Text {
                             visible: app.appRoles.length === 0
                             text: "Loading..."; color: app.theme.dim
@@ -1240,7 +1243,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf15b"; title: "By file type"
-                        subtitle: "For one exact kind of file: type its ending (docx, xlsx, mkv, png) or a name (pdf, image/png), then pick the app."
                         UiInput {
                             id: mimeFilter; theme: app.theme; Layout.fillWidth: true
                             placeholder: "Search, e.g. docx, xlsx, pdf, mkv, png"
@@ -1283,7 +1285,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf11c"; title: "Your shortcuts"
-                        subtitle: "Click Change, then press the keys you want. Combinations that are already taken are refused with the name of what uses them."
                         Repeater {
                             model: app.binds
                             delegate: UiRow {
@@ -1314,7 +1315,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf023"; title: "Built in (cannot be changed)"
-                        subtitle: "Window, workspace and layout keys that always work."
                         Repeater {
                             model: app.fixedBinds
                             delegate: UiRow {
@@ -1343,16 +1343,16 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf10b"; title: "Phone"
-                        subtitle: "Plug the phone in, unlock it and choose File transfer: its files appear in " + app.st.phone.dir + ". It works next to adb and scrcpy."
+                        subtitle: "Unlock the phone and choose File transfer."
                         UiRow {
                             theme: app.theme; title: "Mount phones automatically"
-                            subtitle: app.st.phone.tool ? "Switch it off if you never want a phone mounted by itself." : "jmtpfs is missing: run the setup installer again."
+                            subtitle: app.st.phone.tool ? "" : "jmtpfs is missing: run the setup installer again."
                             Toggle { theme: app.theme; on: app.st.phone.auto; onToggled: app.act(["phone", "toggle"]) }
                         }
                         UiRow {
                             theme: app.theme; title: "Folder"
-                            subtitle: app.st.phone.dir === "/home/Phone" ? "/home/Phone (default). It stays as an empty folder when no phone is connected."
-                                                                         : "~/Phone: inside your home folder, removed again when the phone is gone."
+                            subtitle: app.st.phone.dir === "/home/Phone" ? ""
+                                                                         : ""
                             UiSegment {
                                 theme: app.theme; current: app.st.phone.dir === "/home/Phone" ? "system" : "home"
                                 options: [ { label: "/home/Phone", value: "system" }, { label: "~/Phone", value: "home" } ]
@@ -1363,8 +1363,8 @@ PanelWindow {
                             theme: app.theme
                             title: (app.st.phone.list || []).length === 0 ? "No phone mounted"
                                    : (app.st.phone.list.length === 1 ? "1 phone is mounted" : app.st.phone.list.length + " phones are mounted")
-                            subtitle: (app.st.phone.list || []).length === 0 ? "Connect it, unlock it and choose File transfer, or press Mount now."
-                                      : "Several phones at once are fine: each one has its own folder."
+                            subtitle: (app.st.phone.list || []).length === 0 ? ""
+                                      : ""
                             UiButton { theme: app.theme; text: "Mount now"; onClicked: app.act(["phone", "mount"]) }
                             UiButton { theme: app.theme; text: "Unmount all"; kind: "danger"; visible: (app.st.phone.list || []).length > 1
                                        onClicked: app.act(["phone", "umount"]) }
@@ -1397,7 +1397,7 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf287"; title: "USB drives"
-                        subtitle: "USB sticks and USB disks. Each one gets its own folder in " + (app.st.usb.dir === "home" ? "~/Usb" : "/home/Usb") + ". Unmount before you pull it out, so nothing is lost."
+                        subtitle: "Unmount a drive before you pull it out."
                         Text {
                             visible: !app.st.usb.helper
                             Layout.fillWidth: true; wrapMode: Text.Wrap
@@ -1406,13 +1406,12 @@ PanelWindow {
                         }
                         UiRow {
                             theme: app.theme; title: "Mount USB drives automatically"
-                            subtitle: app.st.usb.auto ? "On: a drive opens in its folder as soon as you plug it in." : "Off: plugged-in drives are listed below; click Mount when you need one."
                             Toggle { theme: app.theme; on: app.st.usb.auto; onToggled: app.act(["usb", "auto", app.st.usb.auto ? "off" : "on"]) }
                         }
                         UiRow {
                             theme: app.theme; title: "Folder"
-                            subtitle: app.st.usb.dir === "home" ? "~/Usb: a shortcut in your home folder to the drives (they are mounted in /home/Usb)."
-                                                               : "/home/Usb (default): one folder per drive inside it."
+                            subtitle: app.st.usb.dir === "home" ? "Shortcut to /home/Usb"
+                                                               : ""
                             UiSegment {
                                 theme: app.theme; current: app.st.usb.dir
                                 options: [ { label: "/home/Usb", value: "system" }, { label: "~/Usb", value: "home" } ]
@@ -1466,12 +1465,11 @@ PanelWindow {
                         icon: "\uf0f3"; title: "Notifications"
                         UiRow {
                             theme: app.theme; title: "Do not disturb"
-                            subtitle: app.st.notify.dnd ? "On: no popups (urgent ones like low battery still show)." : "Off: notifications pop up."
+                            subtitle: "Urgent ones still show"
                             Toggle { theme: app.theme; on: app.st.notify.dnd; onToggled: app.act(["notify", "set", "dnd", app.st.notify.dnd ? "off" : "on"]) }
                         }
                         UiRow {
                             theme: app.theme; title: "How long a popup stays"
-                            subtitle: "The line at the bottom of a popup counts down; it waits while the mouse is over it."
                             UiSegment {
                                 theme: app.theme; current: app.st.notify.seconds
                                 options: [ { label: "5 s", value: 5 }, { label: "10 s", value: 10 }, { label: "20 s", value: 20 }, { label: "30 s", value: 30 }, { label: "Until I close it", value: 0 } ]
@@ -1488,7 +1486,7 @@ PanelWindow {
                             }
                         }
                         UiRow {
-                            theme: app.theme; title: "Sound"; subtitle: "A short sound with every notification."
+                            theme: app.theme; title: "Sound"
                             Toggle { theme: app.theme; on: app.st.notify.sound; onToggled: app.act(["notify", "set", "sound", app.st.notify.sound ? "off" : "on"]) }
                         }
                         UiButton { theme: app.theme; text: "Send a test notification"; onClicked: app.act(["notify", "test"]) }
@@ -1497,7 +1495,7 @@ PanelWindow {
                         theme: app.theme
                         icon: "\uf00a"; title: "Apps"
                         subtitle: app.st.notify.apps.length === 0 ? "Apps appear here after they send their first notification."
-                                  : "Switch an app off to hide its notifications."
+                                  : ""
                         Repeater {
                             model: app.st.notify.apps
                             delegate: UiRow {
@@ -1517,11 +1515,11 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf011"; title: "Screen off and sleep"
-                        subtitle: "When nothing happens for a while. Never = it stays on (the default). A playing video or game keeps it on anyway. Closing the laptop lid still sleeps."
+                        subtitle: "A playing video keeps the screen on."
                         Repeater {
-                            model: [ { key: "screen", title: "Turn the screen off after", sub: "It dims 20 seconds before, so a move of the mouse keeps it on." },
-                                     { key: "lock", title: "Lock after", sub: "Asks for your password to come back." },
-                                     { key: "sleep", title: "Sleep after", sub: "Saves power; it wakes with a key or the power button. (No hibernation.)" } ]
+                            model: [ { key: "screen", title: "Turn the screen off after", sub: "" },
+                                     { key: "lock", title: "Lock after", sub: "" },
+                                     { key: "sleep", title: "Sleep after", sub: "" } ]
                             delegate: UiRow {
                                 id: prow2
                                 required property var modelData
@@ -1538,7 +1536,6 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf023"; title: "Password dialog"
-                        subtitle: "The window that asks for your password (pkexec, GParted, Ventoy...)."
                         UiRow {
                             theme: app.theme; title: "Style"
                             UiSegment {
@@ -1551,15 +1548,8 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf0d0"; title: "Animations"
-                        subtitle: "How windows open and close, how workspaces change, how menus fade. Applies at once."
                         UiRow {
                             theme: app.theme; title: "Preset"
-                            subtitle: app.st.animations.preset === "off" ? "No animations at all."
-                                      : app.st.animations.preset === "sharp" ? "Short and crisp. The default."
-                                      : app.st.animations.preset === "classic" ? "Hyprland's own animations, as they were before."
-                                      : app.st.animations.preset === "calm" ? "Quiet fades, easy on the eyes."
-                                      : app.st.animations.preset === "smooth" ? "Longer, softer landings."
-                                      : "Windows bounce in, workspaces slide across."
                             UiSegment {
                                 theme: app.theme; current: app.st.animations.preset
                                 options: [ { label: "Off", value: "off" }, { label: "Sharp", value: "sharp" }, { label: "Classic", value: "classic" },
@@ -1568,7 +1558,7 @@ PanelWindow {
                             }
                         }
                         UiRow {
-                            theme: app.theme; title: "Window style"; subtitle: "How a window appears. Auto uses the preset's own."
+                            theme: app.theme; title: "Window style"
                             UiSegment {
                                 theme: app.theme; current: app.st.animations.window
                                 options: [ { label: "Auto", value: "auto" }, { label: "Pop", value: "pop" }, { label: "Slide", value: "slide" },
@@ -1577,7 +1567,7 @@ PanelWindow {
                             }
                         }
                         UiRow {
-                            theme: app.theme; title: "Workspace style"; subtitle: "How the screen changes when you switch workspace."
+                            theme: app.theme; title: "Workspace style"
                             UiSegment {
                                 theme: app.theme; current: app.st.animations.workspace
                                 options: [ { label: "Auto", value: "auto" }, { label: "Slide", value: "slide" }, { label: "Vertical", value: "vertical" },
@@ -1592,7 +1582,7 @@ PanelWindow {
                         icon: "\uf240"; title: "Battery"
                         UiRow {
                             theme: app.theme; title: "Low battery warnings"
-                            subtitle: "A notification at 20%, 10% and 5% while the laptop runs on battery."
+                            subtitle: "At 20%, 10% and 5%"
                             Toggle { theme: app.theme; on: app.st.batteryWarn; onToggled: app.act(["battery-warn", "toggle"]) }
                         }
                         UiButton { theme: app.theme; text: "Show me the three warnings (20%, 10%, 5%)"; onClicked: app.act(["battery-warn", "test"]) }
@@ -1600,7 +1590,7 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf1f8"; title: "Free up disk space"
-                        subtitle: "Removes the package cache, old logs and other leftovers. Opens in a terminal so you see what happens."
+                        subtitle: "Package cache, old logs and leftovers"
                         UiButton { theme: app.theme; icon: "\uf1f8"; text: "Clean up the system"; onClicked: app.act(["open", "cleanup"]) }
                     }
                 } }

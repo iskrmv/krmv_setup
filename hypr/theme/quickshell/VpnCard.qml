@@ -14,7 +14,7 @@ UiCard {
     property string confirmDelete: ""
 
     icon: ""; title: "VPN"
-    subtitle: vpns.length === 0 ? "No VPN yet. Get a .ovpn (OpenVPN) or .conf (WireGuard) file from your VPN provider, then press Add a VPN."
+    subtitle: vpns.length === 0 ? "Add an OpenVPN (.ovpn) or WireGuard (.conf) file."
               : "Switch a VPN on to send your internet through it."
 
     UiBusyBar { Layout.fillWidth: true; theme: card.theme; running: card.busy !== "" }

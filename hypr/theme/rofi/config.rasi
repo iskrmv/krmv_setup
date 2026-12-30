@@ -4,6 +4,8 @@ configuration {
     show-icons: true;
     font: "JetBrainsMono Nerd Font 12";
     drun-display-format: "{name}";
+    display-drun: "Apps";
+    display-run: "Run";
     /* Typing "len": names that START with "len" come first, looser guesses (Blender ...) below. */
     matching: "fuzzy";
     sort: true;
@@ -17,11 +19,12 @@ configuration {
 }
 
 * {
+    /* these colours are replaced by the scheme you pick in Settings > Appearance (scripts/appearance.sh) */
     bg:      #1a1b26;
     bg-alt:  #1f2335;
     fg:      #a9b1d6;
     muted:   #444b6a;
-    dim:     #787c99;
+    dim:     #8b90b4;
     bright:  #c0caf5;
     accent:  #0db9d7;
     urgent:  #f7768e;
@@ -48,7 +51,7 @@ window {
 
 mainbox {
     padding: 12px;
-    spacing: 10px;
+    spacing: 0;                        /* the gap belongs to the list and the message: with an empty list there is none, so the box stays even */
     children: [ inputbar, message, listview ];
 }
 
@@ -76,6 +79,7 @@ listview {
     dynamic: true;
     scrollbar: false;
     spacing: 2px;
+    padding: 10px 0 0 0;
 }
 
 element {
@@ -86,7 +90,10 @@ element {
 element normal.normal   { background-color: transparent; text-color: @fg; }
 element alternate.normal { background-color: transparent; text-color: @fg; }
 element selected.normal { background-color: @bg-alt; text-color: @accent; }
-element normal.urgent, element selected.urgent { text-color: @urgent; }
+element normal.active, element alternate.active { background-color: transparent; text-color: @accent; }
+element selected.active { background-color: @bg-alt; text-color: @accent; }
+element normal.urgent, element alternate.urgent { background-color: transparent; text-color: @urgent; }
+element selected.urgent { background-color: @bg-alt; text-color: @urgent; }
 
 element-icon { size: 24px; vertical-align: 0.5; }
 element-text { vertical-align: 0.5; text-color: inherit; }
@@ -106,6 +113,7 @@ error-message textbox, textbox {
     vertical-align: 0.5;
 }
 message {
+    margin: 10px 0 0 0;
     background-color: @bg-alt;
     border: 1px;
     border-color: @muted;

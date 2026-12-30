@@ -3,7 +3,7 @@
 <p align="center">
   <img src="docs/concept.png" alt="krmv-setup concept" width="820">
 </p>
-<p align="center"><em>Tokyo Night desktop · one command to install · one command to switch DNS.</em></p>
+<p align="center"><em>Tokyo Night desktop · one command to install · everything else in Settings.</em></p>
 
 My complete Arch Linux desktop in **one command**: Hyprland, a Quickshell bar with notifications, rofi, kitty,
 a lock screen, an SDDM login theme and a zsh setup. Everything uses the same Tokyo Night colors and square corners.
@@ -29,20 +29,19 @@ Reboot afterwards and choose the **Hyprland** session in SDDM.
 
 This repository is my own Arch setup, kept as a single source of truth. It is deliberately opinionated:
 one Tokyo Night palette, square corners, the same key names on every monitor, and **one installer**.
-The README you are reading is the whole manual — there is no second README, no separate DNS project and
+The README you are reading is the whole manual — there is no second README and
 no hidden step you have to remember. If you change something by hand and it turns out to be useful, put
 it back in the repo and run `bash install.sh` again; the installer is safe to re-run and backs up files
 it replaces.
 
 Three rules keep the laziness honest:
 
-1. **Install once.** `bash install.sh` installs the desktop, packages, themes, the `dns` command, wallpapers
+1. **Install once.** `bash install.sh` installs the desktop, packages, themes, wallpapers
    and config files. `SKIP_*=1` variables skip a part when you want to.
 2. **Change without rebuilding.** Shortcuts, default apps, widgets, night mode, location permissions and
    audio outputs all live in `SUPER + I`. Your choices are stored in `~/.local/state/krmv-setup/`, so a
    re-run of the installer does not erase them.
-3. **Keep an escape hatch.** Every DNS switch is reversible with `dns stop`, every old config is backed up,
-   and `sudogui --check` / `hyprctl configerrors` tell you what is wrong instead of leaving you to guess.
+3. **Keep an escape hatch.** Every old config is backed up, and `sudogui --check` / `hyprctl configerrors` tell you what is wrong instead of leaving you to guess.
 
 ## What you get
 
@@ -54,14 +53,14 @@ Three rules keep the laziness honest:
 | **On-screen display** | Volume and brightness changes (Fn keys, scroll, sliders) show a small level indicator at the bottom center. It shows "Muted" when muted |
 | **Media** | Any player that speaks MPRIS (Spotify, VLC, mpv, YouTube / Netflix / music in Chrome or Firefox): back / play-pause / next, the title and the time between the launcher and the clock. Hover for the full info and a seek slider |
 | **Volume mixer** | Hover the volume icon: master slider; click the small arrow (bottom right) for one slider and mute per app. Every app with an audio stream is listed (Steam, Telegram, Discord, browsers...). Running apps that are silent at the moment are listed too, and their slider works: the volume is remembered and applied when the app starts making sound |
-| **Settings** | `SUPER + I` opens a real **Settings app**: a sidebar (Display, Appearance, Network, Devices, Sound, Notifications, Input, Widgets, Privacy, Apps, Shortcuts, System) with plain-language cards, switches and buttons; typing `settings` in the launcher opens the same app. It covers Wi-Fi (scan and connect with the password typed right there, a wrong password shows a message and lets you retry), the camera (system-wide switch, apps using it now, Flatpak permissions), default apps (simple roles and per file type) and every keyboard shortcut (click Change, press the keys). The old rofi menu is only a fallback when the bar is not running (`KRMV_OLD_SETTINGS=1 sh ~/.config/hypr/scripts/settings.sh` forces it). Old description: (or type "settings" in the command launcher) opens one rofi hub: **default apps** (browser, files, terminal, editor, video, music, images, PDF, camera + a "More" mode for exact file types), **keyboard shortcuts**, **desktop widgets**, **display (resolution, scale, rotation, position, mirroring)**, **DNS (change / turn off)**, **location permissions**, **audio** and night mode. Everyone picks their own apps and keys |
+| **Settings** | `SUPER + I`, or type `settings` in the launcher: Display, Appearance, Network, Devices, Sound, Notifications, Input, Widgets, Privacy, Apps, Shortcuts, System. Wi-Fi with the password typed right there, the camera switch, default apps and every keyboard shortcut are in it. A rofi version is the fallback when the bar is not running (`KRMV_OLD_SETTINGS=1 sh ~/.config/hypr/scripts/settings.sh` forces it) |
 | **Default apps** | `SUPER + E` opens your default file manager (yazi by default), `SUPER + B` your default browser, `SUPER + Return` your default terminal |
 | **Info boxes** | Volume and brightness, the media keys (play / pause / next / previous) and the touchpad key show a small box at the bottom center, like Windows. The media box appears only for the keys, not when you click inside a player |
 | **Clock app** | Click the clock in the bar, press `SUPER + C`, or type "clock" in the launcher (it has its own icon). Four tabs (keys **1-4**): **Alarm** (type the time any way: `7`, `730`, `7:30`, `7:30pm`; days, Weekdays / Daily buttons, a label; click an alarm to change it; snooze 5/10/15 min; it rings 1/5/10 min), **Timer** (hours / minutes / seconds with arrows, the wheel or typing, quick buttons, or type `1h30m`; a label, "Ends at", **+1 min**, pause), **Stopwatch** (laps with the fastest and slowest marked; Space / L / R keys), **Reminders** (a calendar with today marked, every reminder of a day in a list, a notification at the time). An alarm or timer rings with a sound and a window on the screen you are using (Enter dismisses, S snoozes). Everything is remembered after a restart; an alarm or timer that came due while the laptop slept rings when it wakes up (marked "missed while asleep"), and never twice for the same minute |
 | **Images** | [swayimg](https://github.com/artemsen/swayimg) is the default image viewer: tiny, native Wayland, opens nearly every format (PNG, JPEG, GIF, WebP, AVIF, HEIC, **SVG** via `librsvg`, TIFF, RAW, JXL). It gets a Tokyo Night `init.lua`. Edit-heavy work: open the file in Photoshop/GIMP from the viewer or yazi |
 | **Night mode** | Open the brightness popup and click its small arrow: a night mode switch (blue light filter, `hyprsunset`) |
 | **Terminal greeting** | `fastfetch` with the Tokyo Night theme greets you in zsh, bash and fish |
-| **Keyboard / touchpad** | English + Russian by default. The bar chip shows the layout; **switching shows an info box**; click = next layout, **right-click = add / remove layouts** (any language). Touchpad: natural scrolling ON by default (switch it off in `SUPER + I` → Input → Touchpad: it stays off, also after rofi windows such as the launcher, the emoji picker or the font list close), speed `0.5`; USB mouse: normal scrolling. Over the volume/brightness chips two fingers up = more on a touchpad and wheel up = more on a mouse, **whatever the touchpad's natural-scrolling setting is** (the bar reads the saved setting) |
+| **Keyboard / touchpad** | English + Russian by default. The bar chip shows the layout; **switching shows an info box**; click = next layout, **right-click = its settings** (any language). Touchpad: natural scrolling ON by default (switch it off in `SUPER + I` → Input → Touchpad: it stays off, also after rofi windows such as the launcher, the emoji picker or the font list close), speed `0.5`; USB mouse: normal scrolling. Over the volume/brightness chips two fingers up = more on a touchpad and wheel up = more on a mouse, **whatever the touchpad's natural-scrolling setting is** (the bar reads the saved setting) |
 | **Editor** | Neovim with [LazyVim](https://www.lazyvim.org/) (the official starter, plugins pre-downloaded). `vim` is an alias for `nvim` |
 | **Calculator** | [Arithmetic](https://github.com/armanmaurya/arithmetic) (Rust + Slint), installed by `install.sh`; the calculator key opens it floating in the middle of the screen |
 | **Desktop clock** | The day in big stylized letters with the date and the time under it, same look as KDE's [Modern Clock](https://store.kde.org/p/2135653). Settings at the top of `DesktopClock.qml`. Extra net-speed and media cards can be switched on in `SUPER + SHIFT + W` |
@@ -73,18 +72,18 @@ Three rules keep the laziness honest:
 | **Dark mode** | GTK, Qt and websites follow the dark theme automatically |
 | **Aliases** | `pacman` = `sudo pacman`, `yoink` = `yay -S`, `yeet` = `yay -Rns`, `yago` = `yay -Ss`, `sweep` = deep clean (see below) |
 | **yay** | Installed automatically if it is missing |
-| **DNS switcher** | `dns dns.adguard.com` switches the whole system to DNS-over-TLS. `dns status`, `dns test`, `dns stop` |
+| **Private DNS** | Encrypted DNS (DNS-over-TLS), off until you turn it on: `SUPER + I` → Network, or the `dns` command |
 | **NetworkManager** | The standard Arch `networkmanager` package with `wpa_supplicant` and the `NetworkManager.service` enabled. Saved Wi-Fi profiles are switched to **autoconnect = yes** by `install.sh`; `SUPER + SHIFT + N` opens the Wi-Fi menu |
 | **Root GUI apps** | `sudogui` tries Wayland, then XWayland. The password dialog is a polkit agent built into the Quickshell bar (`PolkitDialog.qml`, same theme as the bar; it falls back to `hyprpolkitagent` on an old Quickshell), and Qt apps use the Tokyo Night Qt palette (`qt6ct` / `qt5ct`), GTK apps the dark theme. From rofi it uses the graphical `pkexec` dialog, from a terminal `sudo`. `sudogui --check` explains what is missing |
-| **Net speed** | Live `↓ / ↑` rates with a speedometer icon, in the top bar between the clock and the CPU icon, and as a desktop widget in the style of the big clock (no card, two big rows: download and upload). Every desktop widget can be dragged to its own place in the editor (`SUPER + SHIFT + W`, or double-click a widget); until you move it, it sits under the clock. Top bar and desktop card are **two separate switches**, both **off by default** (`SUPER + I` → Desktop widgets, or `SUPER + SHIFT + W`) |
-| **Media output widget** | A separate "now playing" desktop card with cover art and a progress bar (**off by default**); the compact bar media line is always there between the launcher and the clock |
+| **Net speed** | Live `↓ / ↑` rates with a speedometer icon, in the top bar between the clock and the CPU icon, and as a desktop widget in the style of the big clock (no card, two big rows: download and upload). Every desktop widget can be dragged to its own place in the editor (`SUPER + SHIFT + W`, or double-click a widget); it starts at the bottom right. Top bar and desktop are **two separate switches** (`SUPER + I` → Widgets, or `SUPER + SHIFT + W`) |
+| **Media player widget** | A "now playing" card on the desktop with cover art and a progress bar, at the top left. It shows up only while there is a player |
 | **Color picker** | `SUPER + SHIFT + P` picks any pixel with `hyprpicker` and copies the hex value to the clipboard |
 | **Camera** | `SUPER + SHIFT + O` opens `snapshot` (GNOME Camera, simple and dark-theme friendly) |
 | **System monitor** | `btop` with the **TTY** color theme (uses your terminal's Tokyo Night colors) and the theme background **off**, written for your user **and root**. `SUPER + SHIFT + T` opens it |
 | **Screenshots** | `grim` + `slurp`. `SUPER + SHIFT + S` **freezes the screen** (the mouse pointer is never in the picture: it is hidden while the screen is captured; cutting works with `imagemagick` or, without it, with Python) (hyprpicker draws an exact copy) while you select, and the selection overlay has no fade, so the picture is never tinted blue |
 | **Animated wallpapers** | Drop `.mp4 .webm .mkv .mov .gif` files into `~/.config/hypr/wallpapers/animated`; `SUPER + W` cycles stills and animated ones. `mpvpaper` plays them silently and pauses when a fullscreen window covers it. Your last wallpaper is restored at login |
 | **Location** | Settings → Privacy → Location: one switch for the **whole location service** (off = no app can find out where you are; it masks the GeoClue service and asks for your password), and below it the GeoClue app permissions (`/etc/geoclue/geoclue.conf`). Pick an app to switch ALLOWED / DENIED, or add one by its desktop id. A GeoClue agent runs at login for apps not on the list |
-| **rofi** | Used only for the launcher (`ALT + SPACE`), the emoji picker, the shortcut list, the clipboard history and the bar's keyboard-layout menu. Every list in Settings (fonts, keyboard layouts) is a search box inside the Settings window instead (Quickshell, `PickerDialog.qml`): type to search, names that **start** with the letters come first. The rofi window keeps its top edge fixed and grows / shrinks with the number of results |
+| **rofi** | Used only for the launcher (`ALT + SPACE`), the emoji picker, the shortcut list, and the clipboard history. It uses the font, the colour scheme and the accent from Settings → Appearance. Every list in Settings (fonts, keyboard layouts) is a search box inside the Settings window instead (Quickshell, `PickerDialog.qml`): type to search, names that **start** with the letters come first. The rofi window keeps its top edge fixed and grows / shrinks with the number of results |
 | **Battery icon** | The battery in the bar and in the **low-battery warning** is drawn (`BatteryIcon.qml`), not taken from the icon theme (those icons were often missing): an outline with the charge in it, **amber at 20 % or less, red at 10 % or less**, and a lightning bolt while charging. The warning notification shows it with the percentage; *Settings → System → Battery → Show me the three warnings* shows the 20 %, 10 % and 5 % notifications to check them |
 | **Settings speed** | The Settings window asks the backend only for the page that is open (`settings-api.sh state <page>`, about 0.05-0.1 s instead of about 0.8 s, and the Widgets / Apps / Shortcuts pages do not poll at all) and redraws only when something changed. Saved Wi-Fi networks are read with one `awk` instead of several programs per network |
 | **Wi-Fi icon and scan buttons** | The Wi-Fi symbol in the bar and in the network list is drawn (not a font glyph) and lights 1-4 bars with the signal strength of the connected network (updated every 20 s); it is dim when Wi-Fi is on but not connected, and with Wi-Fi switched off it is the same symbol, dimmed, with a slash through it (drawn in a readable colour, not the darkest one in the bar). The scan buttons of the Wi-Fi and Bluetooth panels turn smoothly around their real centre, finish the turn they are in when the scan ends, and show hover / press feedback |
@@ -93,7 +92,7 @@ Three rules keep the laziness honest:
 | **yazi: clipboard and opening files** | What you copy (`y`) or cut (`x`) in yazi also goes to the **system clipboard** as files (plugin [XYenon/clipboard.yazi](https://github.com/XYenon/clipboard.yazi), installed by `install.sh` with `ya pkg add XYenon/clipboard`; it is AGPL-3.0, so it is not copied into this repo), and **`Ctrl + V`** pastes the files from the system clipboard into the folder you are in; yazi's own `p` still pastes what you yanked inside yazi. **Enter** opens a file with the app you chose in **Settings → Apps** (the system default, the same one Dolphin and other file managers use; `scripts/yazi-open.sh`). Only when no default is set for that kind of file does it fall back to Neovim (text), mpv (video and music), swayimg (images) or zathura (PDF). The Open menu (`O`) has the other choices, e.g. *Neovim (here)* to edit a text file right inside yazi. `EDITOR` and `VISUAL` are `nvim` |
 | **Default apps (xdg-open)** | `install.sh` sets defaults for the kinds of files that have none yet (text → Neovim, video / music → mpv, images → swayimg, PDF → zathura); what you chose in Settings → Apps is never changed. **Settings → Apps → Default apps** has a role for text, **documents (Word, ODT), spreadsheets, presentations**, PDF, video, music, images, **archives**, files, terminal and browser: *Change* opens a search list with the apps that can open that kind of file first (web browsers are left out unless it is the browser role: they list dozens of types and used to bury the real apps), followed by **every other app**, so an app whose launcher does not list the type can still be chosen. **By file type** finds one exact type by its ending or name (`docx`, `xlsx`, `mkv`, `image/png`) and sets its app. A terminal program (Neovim) cannot be started by `xdg-open` without a terminal, so for those Settings makes a small launcher (`~/.local/share/applications/krmv-term-*.desktop`, "(in the terminal)") that opens them in your terminal |
 | **Media widget** | The bar's media widget shows and controls **every MPRIS player**: browsers (YouTube and most video sites; a site that gives no title shows the browser's name), and **mpv** through the `mpv-mpris` plugin that `install.sh` installs. A browser only publishes a player after the video has played for a few seconds and has sound |
-| **Display settings** | `SUPER + I` → **Display** shows a **map of your screens**: drag a screen to where it stands on your desk and the edges **snap together** (no gaps the mouse cannot cross, no overlaps; a layout that is broken shows a warning and a **Fix it** button). Click a screen to change it: **on/off**, **resolution** (a searchable list, the screen's own one marked *native*), **refresh rate**, **scale** (only sizes Hyprland accepts without blur are offered, the one that fits the screen's size is marked ★), **rotation** and **duplicate another screen**. **More** has adaptive sync (VRR: off / games / full screen / always), 8- or 10-bit colour, colour mode (standard, auto, wide, HDR) and a custom resolution. Nothing changes until you press **Apply**; then you have **15 seconds to Keep** it, otherwise everything goes back by itself (safe if the screen turns black). **Identify** shows each screen's name on it; **Reset all** goes back to every screen's preferred mode. Saved in `~/.local/state/krmv-setup/monitors.tsv`, read by `conf/display.lua` at login; `scripts/display.sh` does the work |
+| **Display settings** | `SUPER + I` → **Display**: resolution, **custom resolution**, refresh rate, scale (only sizes that stay sharp, the recommended one marked ★), rotation, on / off, duplicate. With two or more screens there is a **map**: drag the screens the way they stand on your desk, the edges snap together. **Custom** next to the resolution takes width × height at Hz, or a ready suggestion; a kept one stays in the list. **Advanced** has adaptive sync (VRR), 8- or 10-bit colour and the colour mode (HDR). **Apply** checks what the screen really accepted: a refused mode is undone and named, and without **Keep** within 15 seconds everything goes back by itself, even if the bar is gone. Saved in `~/.local/state/krmv-setup/monitors.tsv`, read by `conf/display.lua` at login; `scripts/display.sh` does the work |
 | **Screen mode (Fn display key)** | With a second screen connected, the **Fn display key** (`XF86Display`, on many laptops Fn + F7 or F8) and **`SUPER + P`** go through four modes like Windows + P: **laptop screen only** → **duplicate** (mirror) → **extend** → **other screen only**. The same four choices are at the top of Settings → Display. Your resolution, scale, rotation and the place of every screen are kept, and a screen is never switched off unless another one stays on. The mode is remembered for the next login, except that the laptop screen is always on at login (started without the other screen it would be black). Change the shortcut in Settings → Keyboard shortcuts (`displaymode`). `scripts/display-mode.sh cycle|set <mode>|status` does the work |
 | **Colours and glass** | Settings → **Appearance**. **Colours**: seven schemes (Tokyo Night = default, Catppuccin Mocha, Nord, Gruvbox, Dracula, Rose Pine, Everforest) for the bar, panels, popups, Settings and notifications, and your own **accent colour** (the colour of every icon and highlight: ten swatches or any `#rrggbb`). **Glass**: the windows are a little see-through (**Transparency** on / off, how much: Subtle 92 % / Light 85 % / Medium 75 %) and **Blur** blurs what is behind them; the two switches are independent (blur only shows when transparency is on). Everything changes at once. Blur is a Hyprland layer rule (`krmv-quickshell-blur` in `conf/rules.lua`, for the `quickshell` namespace, with `blur_popups`), switched with `hyprctl eval`; if that cannot reach the rule, the config is reloaded instead. The choices are in `appearance.conf` (`palette`, `accent`, `transparency`, `glass`, `blur`); *Back to the default colours and glass* resets only these |
 | **Fonts and cursor** | Settings → **Appearance**. **Desktop font** (bar, panels, Settings, launcher, lock screen) and **Terminal font** (kitty): *Change* opens a search list inside Settings with the installed fonts, every name drawn in its own font (the terminal list only has fixed-width fonts). The desktop font changes at once; running kitty windows reload. **Mouse cursor**: every installed cursor theme is a button, plus a size (24 / 32 / 48 / 64): it is applied to Hyprland at once and to GTK, X11 apps and the next login; apps that are already open may keep the old cursor until restarted. `install.sh` adds FiraCode, Hack and SourceCodePro Nerd Fonts and the Bibata cursors (AUR) to choose from. The choice is saved in `~/.local/state/krmv-setup/appearance.conf` and put back after every `install.sh`. Not covered: fonts of GTK / Qt apps and the login screen |
@@ -119,12 +118,12 @@ Three rules keep the laziness honest:
 | Run a command-line tool | `ALT + SPACE`, press `Tab` (a command box with no list), type `btop`, Enter (or type `run btop` to keep the terminal open at the end) |
 | Switch between open windows | Hold `ALT`, tap `TAB` for the next one (`SHIFT + TAB` goes back), let go of `ALT` to switch. A quick tap = previous window |
 | Go back to the classic password dialog | `SUPER + I` → Password dialog (themed / classic) |
-| Change resolution, refresh rate, scale, rotation, where the screens are | `SUPER + I` → Display: drag the screens on the map, click one to change it, **Apply**, then **Keep** (15 seconds, otherwise it goes back) |
+| Change resolution, refresh rate, scale, rotation, where the screens are | `SUPER + I` → Display: change it, **Apply**, then **Keep** (15 seconds, otherwise it goes back) |
 | Play 4:3 stretched on a 16:9 screen (CS2 and others) | Steam → game → Properties → Launch options: `krmv-stretch %command%` (once). Then `SUPER + I` → Display → Stretched resolution: switch it ON/OFF and pick the method. **Native Wayland** (default) is the same as `SDL_VIDEO_DRIVER=wayland %command%`: pick the 4:3 resolution inside the game, full speed, normal mouse, no Steam overlay (the overlay needs X11). **gamescope** keeps the Steam overlay; its frame rate is set from your monitor now, and `KRMV_GAMESCOPE_ARGS=--force-grab-cursor` helps if the mouse does not capture |
 | Stretch only ONE game / give one game its own size | Put the launch option on that game only. Own size: `KRMV_STRETCH=1280x960 krmv-stretch %command%`; never stretch it: `KRMV_STRETCH=off krmv-stretch %command%` |
 | Mouse or touchpad speed, acceleration, scrolling, tap to click | `SUPER + I` → Input (everything is saved and comes back at login; "Mouse for games" = flat profile) |
-| Use a resolution that is not in the list | `SUPER + I` → Display → click the screen → More → Custom resolution |
-| Turn on FreeSync / G-Sync (VRR) or 10-bit colour | `SUPER + I` → Display → click the screen → More |
+| Use a resolution that is not in the list | `SUPER + I` → Display → **Custom** next to the resolution → **Use** → **Apply** |
+| Turn on FreeSync / G-Sync (VRR) or 10-bit colour | `SUPER + I` → Display → Advanced |
 | Low battery warnings | Laptops only (a desktop PC has no battery, so nothing shows). A notification at 20%, 10% and 5% while discharging (each once; the charger re-arms them). Switch off in `SUPER + I` → System → Battery |
 | Change how animated the desktop is | `SUPER + I` → System → Animations. **Preset:** Off, **Sharp** (default: short and crisp), **Classic** (Hyprland's own animations, the look from before), Calm, Smooth, Playful. **Window style:** Auto, Pop, Slide, Gnome, Fade. **Workspace style:** Auto, Slide, Vertical, Fade, Slide + fade. It applies at once, also to the bar and the panels (Off = no effects at all). A window you drag or resize follows the mouse directly. Edit the curves in `conf/animations.lua` |
 | Resize a tiled or floating window | `SUPER + CTRL + arrows` (hold to keep resizing); or `SUPER` + right mouse drag |
@@ -139,14 +138,14 @@ Three rules keep the laziness honest:
 | Use a USB stick or USB disk | `SUPER + I` → **Devices** → USB drives: plugged-in drives are listed; **Mount** puts one in **`/home/Usb/<its name>`** (or see them in `~/Usb`, a shortcut to the same place), **Open** shows it in yazi, **Unmount** before you pull it out. **Mount USB drives automatically** is **off** by default. Done with `mount` / `umount` by `/usr/local/bin/krmv-usb`, which only accepts a USB drive and a folder in `/home/Usb` and runs without a password (a sudo rule for exactly that program). FAT / exFAT / NTFS drives show your files as yours. From a terminal: `sh ~/.config/hypr/scripts/usb-mount.sh mount all` (or `umount all`) |
 | Change what the desktop clock shows | `SUPER + I` → Widgets → Clock widget: day, date, 24-hour or AM/PM, dashes, size |
 | Change the font or the mouse cursor | `SUPER + I` → Appearance |
-| Change or turn off DNS | `SUPER + I` → Network → Private DNS. It shows a moving bar and a seconds counter while it works (up to half a minute: it checks the server and restarts the network) and then says what happened |
+| Change or turn off DNS | `SUPER + I` → Network → Private DNS |
 | Change or turn off the plug sounds | `SUPER + I` → Sound → Plug sounds |
 | Connect to Wi-Fi, switch to another network | Click the Wi-Fi icon in the bar, or `SUPER + I` → Network → Wi-Fi: **one list**, the network you are on first. Click another network to switch (no "disconnect" first); a password opens a box right under the network and a wrong password says so. "⋯" on a saved network: connect by itself, change password, forget. Every step has a time limit (25 s), so Settings and the bar never hang on a slow network, and clicking a second network while the first is still connecting simply switches to the second |
 | Use Wi-Fi and a phone together | Plug the phone in, switch on USB tethering, then `SUPER + I` → Network → Net-merge |
 | Download torrents in the terminal | `ALT + SPACE`, `run tork` |
 | See every shortcut | `SUPER + /` |
 | Change a shortcut or a default app | `SUPER + I` |
-| Add a keyboard layout | Right-click the `EN` chip in the bar |
+| Add a keyboard layout | `SUPER + I` → Input, or right-click the `EN` chip in the bar |
 | Pick a color from the screen | `SUPER + SHIFT + P` |
 | Screenshot an area (screen freezes) | `SUPER + SHIFT + S` |
 | Use an animated wallpaper | Copy a video/GIF into `~/.config/hypr/wallpapers/animated`, press `SUPER + W` until it shows |
@@ -154,7 +153,7 @@ Three rules keep the laziness honest:
 | App volume does nothing | Per-app sliders (bar volume popup and the media widget) set the volume through three paths, the last one is `scripts/appvol.sh` (PulseAudio sink inputs). Check by hand: `pactl list sink-inputs short`, then `sh ~/.config/hypr/scripts/appvol.sh firefox 40` |
 | Media controls (bar popup and desktop widget) | Only what the player supports is shown: shuffle and repeat (Spotify, VLC), back / forward 10 s (YouTube, videos, podcasts), play / pause / next / previous, the player's own volume, and a button that brings its window to the front. A YouTube tab simply has no shuffle or repeat |
 | Night mode | `SUPER + I` → Display → Night mode |
-| Show net speed / media widget | `SUPER + I` → Desktop widgets |
+| Show or hide a desktop widget | `SUPER + I` → Widgets |
 | Move the clock, net speed or media widget | `SUPER + SHIFT + W`, drag each one, `Enter` saves, `R` resets all |
 | Switch location off for every app | `SUPER + I` → Privacy → Location → **Location services** |
 | Allow or block one app's location | `SUPER + I` → Privacy → Location |
@@ -321,49 +320,25 @@ Press `SUPER + I`:
 
 ## Desktop widgets
 
-Press `SUPER + SHIFT + W` (or double-click the clock) to edit: drag the clock, switch widgets on and off in the list
-at the top, Enter saves the clock position, `R` resets it, `Delete` hides the clock. The list also contains
-**Net speed** (bar chip + desktop card) and **Media output** (desktop card); both start **off** so the bar stays
-quiet. You can toggle them from `SUPER + I` too without entering the editor. The on/off choices are remembered in
-`~/.local/state/krmv-setup/widgets.json`; the clock's position is in `clock-position`. The two new cards use fixed
-default positions (top-left and just below the clock) and are not draggable yet.
+Out of the box the desktop looks like the picture at the top: the player at the top left, the clock on the right, the
+net speed at the bottom right. The places scale with the screen.
 
-## DNS switcher (`dns`)
+`SUPER + SHIFT + W` (or a double-click on a widget) opens the editor: drag, `Enter` saves, `R` puts everything back,
+`Esc` cancels. The switches are also in `SUPER + I` → Widgets. The choices are kept in
+`~/.local/state/krmv-setup/widgets.json`, the clock's place in `clock-position`.
 
-> [!NOTE]
-> Installed by the **same** `install.sh` (skip it with `SKIP_DNS=1`). Installation never
-> changes your DNS — you decide when to switch.
+## Private DNS (`dns`)
 
-Plain DNS on port 53 is logged or hijacked on many networks. `dns` moves the whole system to
-**DNS-over-TLS on port 853** with a verified certificate — no third-party app, no plaintext
-fallback.
+Encrypted DNS (DNS-over-TLS) for the whole system. It stays off until you turn it on, in `SUPER + I` → Network or here:
 
 | Command | What it does |
 | --- | --- |
-| `dns dns.adguard.com` | Switch to this DoT server |
-| `dns change 1.1.1.1` | The same with an IP address |
-| `dns change` | Interactive: pick a server from a prompt |
-| `dns status` · `dns test` | Inspect the state · check DNS and HTTPS |
-| `dns stop` | Restore the exact state from before the first set |
+| `dns dns.adguard.com` | Use this server (a name or an IP address) |
+| `dns status` · `dns test` | Show the state · check that it works |
+| `dns stop` | Go back to the settings from before |
 
-```text
-dns dns.adguard.com
-  ├─ resolve the name to IPv4 (built-in provider table as fallback)
-  ├─ openssl verifies the certificate on :853        ← mandatory
-  ├─ write /etc/.../90-dns-switch.conf (resolved + NetworkManager)
-  ├─ link /etc/resolv.conf to the resolved stub
-  ├─ stop routers from pushing DNS (ignore-auto-dns = yes)
-  └─ verify DNS + HTTPS
-```
-
-**Nothing is lost.** The first `set` snapshots `/etc/resolv.conf`, all drop-ins, every
-Wi-Fi/Ethernet DNS setting and the `systemd-resolved` state into
-`/var/lib/dns-switch/backups/<timestamp>/`. `dns stop` restores that snapshot *exactly*
-instead of blindly disabling the service; legacy `krmvdns` files are backed up first too.
-
-**Strict by design.** Only port 853 is used. If a network blocks it or shows a captive
-portal, you get a clear message — run `dns stop` to return to DHCP DNS until you are
-elsewhere. Requires `openssl` (installed by `install.sh`); source: `dns/dns` in this repo.
+Some public networks block it or need a login page first: run `dns stop` there. `SKIP_DNS=1` leaves the command out of
+the install.
 
 ## Cleaning up: `sweep`
 

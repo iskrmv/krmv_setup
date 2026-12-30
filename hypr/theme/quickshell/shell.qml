@@ -597,19 +597,22 @@ ShellRoot {
         posSave.command = ["sh", "-c", "rm -f \"$1/clock-position\" \"$1/card-positions\"", "_", stateDir]
         posSave.running = true
     }
-    // default places: the clock, then the net speed card below it, then the media card below that
-    readonly property int clockTop: clockWidget.curY
-    readonly property int netPosX: netX >= 0 ? netX : clockWidget.curX
-    readonly property int netPosY: netY >= 0 ? netY : clockTop + (widgetEnabled.clock !== false ? clockWidget.height + 10 : 0)
-    readonly property int mediaPosX: mediaX >= 0 ? mediaX : clockWidget.curX
-    readonly property int mediaPosY: mediaY >= 0 ? mediaY : netPosY + (widgetEnabled.netspeed === true ? netWindow.height + 10 : 0)
-    // Which desktop widgets are switched on. Clock stays on by default; the two new cards are off.
-    property var widgetEnabled: ({ clock: true, netspeed: false, netspeedbar: false, mediaout: false })
+    // Default places (docs/concept.png): the player top left, the clock right of the middle, the network speed bottom right.
+    // They are parts of the screen, so they fit every resolution.
+    readonly property var deskScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+    readonly property int deskW: deskScreen ? deskScreen.width : 1920
+    readonly property int deskH: deskScreen ? deskScreen.height : 1080
+    readonly property int netPosX: netX >= 0 ? netX : Math.max(0, Math.min(deskW - netWindow.width - 10, Math.round(deskW * 0.858 - netWindow.width / 2)))
+    readonly property int netPosY: netY >= 0 ? netY : Math.max(0, Math.min(deskH - netWindow.height - 10, Math.round(deskH * 0.873 - netWindow.height / 2)))
+    readonly property int mediaPosX: mediaX >= 0 ? mediaX : Math.round(deskW * 0.018)
+    readonly property int mediaPosY: mediaY >= 0 ? mediaY : Math.max(44, Math.round(deskH * 0.0815))
+    // Which desktop widgets are switched on. All of them are on until you switch one off.
+    property var widgetEnabled: ({ clock: true, netspeed: true, netspeedbar: true, mediaout: true })
     readonly property var widgetList: [
         { id: "clock", name: "Clock", enabled: widgetEnabled.clock !== false },
         { id: "netspeedbar", name: "Network speed (top bar)", enabled: widgetEnabled.netspeedbar === true },
         { id: "netspeed", name: "Network speed (desktop)", enabled: widgetEnabled.netspeed === true },
-        { id: "mediaout", name: "Media output", enabled: widgetEnabled.mediaout === true }
+        { id: "mediaout", name: "Media player", enabled: widgetEnabled.mediaout === true }
     ]
     function setWidgetEnabled(id, on) {
         const w = Object.assign({}, widgetEnabled)
@@ -639,7 +642,7 @@ ShellRoot {
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
-                try { root.widgetEnabled = Object.assign({ clock: true, netspeed: false, netspeedbar: false, mediaout: false }, JSON.parse(text)) }
+                try { root.widgetEnabled = Object.assign({ clock: true, netspeed: true, netspeedbar: true, mediaout: true }, JSON.parse(text)) }
                 catch (e) {}
             }
         }
@@ -647,7 +650,7 @@ ShellRoot {
     Process { id: widgetsSave }
 
     // Options of the desktop widgets (Settings > Widgets): the clock's day / date, 12 or 24 hour time, decoration and size
-    property var widgetOpts: ({ clockDay: true, clockDate: true, clock24h: false, clockDecor: true, clockSize: 1 })
+    property var widgetOpts: ({ clockDay: true, clockDate: true, clock24h: true, clockDecor: true, clockSize: 1 })
     Process {
         command: ["sh", "-c", "cat \"$1\" 2>/dev/null", "_", root.stateDir + "/widget-options.json"]
         running: true
@@ -738,16 +741,17 @@ ShellRoot {
     }
     DesktopWidgetWindow {
         id: mediaWindow
-        visible: !root.moveMode && root.widgetEnabled.mediaout === true
+        visible: !root.moveMode && root.widgetEnabled.mediaout === true && mediaCard.player !== null       // no player open: nothing to show
         posX: root.mediaPosX
         posY: root.mediaPosY
         onMoveRequested: root.moveMode = true
-        MediaOutputWidget { theme: root.theme }
+        MediaOutputWidget { id: mediaCard; theme: root.theme }
     }
     Switcher { theme: root.theme }
 
     // The Settings app (SUPER + I): sidebar with pages, backend is scripts/settings-api.sh
     property bool settingsOpen: false
+    onSettingsOpenChanged: if (settingsOpen) settingsApp.onScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     SettingsApp {
         id: settingsApp
         open: root.settingsOpen
@@ -774,7 +778,7 @@ ShellRoot {
                 required property var modelData
                 screen: modelData
                 visible: root.identifying
-                implicitWidth: 420; implicitHeight: 150
+                implicitWidth: 520; implicitHeight: 150
                 exclusionMode: ExclusionMode.Ignore
                 WlrLayershell.layer: WlrLayer.Overlay
                 WlrLayershell.namespace: "krmv-identify"
@@ -786,9 +790,9 @@ ShellRoot {
                     Column {
                         anchors.centerIn: parent
                         spacing: 6
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name; color: root.theme.bright; font.bold: true
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: /^(eDP|LVDS|DSI)/.test(modelData.name) ? "Laptop" : (modelData.model || modelData.name); color: root.theme.bright; font.bold: true
                                font.family: root.theme.font; font.pixelSize: 48 }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: (modelData.model || "") + "   " + modelData.width + " \u00d7 " + modelData.height
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name + "   " + modelData.width + " \u00d7 " + modelData.height
                                color: root.theme.dim; font.family: root.theme.font; font.pixelSize: 16 }
                     }
                 }
@@ -1033,7 +1037,7 @@ ShellRoot {
                     Chip {
                         theme: root.theme
                         popupId: "netspeed"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "netspeed"
-                        visible: root.widgetEnabled.netspeedbar === true
+                        visible: root.widgetEnabled.netspeedbar === true && bar.width >= 1300       // on a narrow (portrait) screen it would run into the clock
                         icon: "\uDB81\uDCC5"
                         label: root.netSpeedText
                         reserveLabel: "\u2193 99.9M \u2191 99.9M"
@@ -1049,11 +1053,11 @@ ShellRoot {
                         icon: "\uf11c"
                         label: root.kbLayout
                         tip: "Current layout: " + root.kbLayout + (root.kbName !== "" ? " (" + root.kbName + ")" : "")
-                             + "\nClick or ALT + SHIFT: next layout"
-                             + "\nRight-click: add / remove layouts"
+                             + "\nClick: next layout"
+                             + "\nRight-click: layouts"
                         popupId: "kb"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "kb"
                         onClicked: Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", "next"])
-                        onRightClicked: Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/layout.sh"])
+                        onRightClicked: { settingsApp.page = 4; root.settingsOpen = true }
                     }
 
                     Chip {

@@ -9,7 +9,10 @@ Rectangle {
     property int maxLength: 64
     property bool secret: false          // show dots instead of the text (passwords)
     function focusInput() { input.forceActiveFocus() }
+    function selectAll() { input.selectAll() }
+    property bool digits: false          // numbers only
     signal accepted()
+    signal next()                        // Tab
 
     implicitWidth: 200
     implicitHeight: 34
@@ -26,6 +29,9 @@ Rectangle {
         echoMode: f.secret ? TextInput.Password : TextInput.Normal
         color: f.theme.bright; clip: true; maximumLength: f.maxLength
         selectByMouse: true
+        inputMethodHints: f.digits ? Qt.ImhDigitsOnly : Qt.ImhNone
+        onTextEdited: if (f.digits) { const t = text.replace(/\D/g, ""); if (t !== text) text = t }
+        Keys.onTabPressed: f.next()
         font.family: f.theme.font; font.pixelSize: f.theme.size - 1
         onAccepted: f.accepted()
         Text {

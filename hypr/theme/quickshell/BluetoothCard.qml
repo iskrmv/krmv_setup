@@ -20,7 +20,7 @@ UiCard {
     icon: ""; title: "Bluetooth"
     subtitle: !bt.present ? "No Bluetooth adapter found."
               : !bt.powered ? "Bluetooth is off."
-              : "Headphones, mice, keyboards, phones. Click a device to connect or disconnect it."
+              : ""
 
     function kindIcon(k) {
         if (k.indexOf("audio") === 0 || k.indexOf("headset") >= 0 || k.indexOf("headphone") >= 0) return ""
@@ -60,7 +60,7 @@ UiCard {
     UiRow {
         visible: card.bt.present && card.bt.powered
         theme: card.theme; title: "Visible to other devices"
-        subtitle: "So a phone can find this computer. Turns itself off after 3 minutes."
+        subtitle: "For 3 minutes"
         Toggle { theme: card.theme; on: card.bt.discoverable; onToggled: card.actRequested(["bt", "discoverable", card.bt.discoverable ? "off" : "on"]) }
     }
 

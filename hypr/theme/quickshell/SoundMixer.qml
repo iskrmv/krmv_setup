@@ -113,23 +113,20 @@ ColumnLayout {
     DevList {
         kind: "output"; devs: mix.sound.outputs; current: mix.sound.defaultOutput
         icon: ""; title: "Output"
-        subtitle: "Where the sound goes. Apps that are playing move along."
         UiRow {
             theme: mix.theme; title: "Allow more than 100%"
-            subtitle: "Up to 150% for quiet videos. Very loud volumes can sound distorted."
+            subtitle: "Up to 150%, may distort"
             Toggle { theme: mix.theme; on: mix.sound.boost; onToggled: mix.actRequested(["sound", "boost", mix.sound.boost ? "off" : "on"]) }
         }
     }
     DevList {
         kind: "input"; devs: mix.sound.inputs; current: mix.sound.defaultInput
         icon: ""; title: "Microphone"
-        subtitle: "Which microphone apps hear, and how loud."
     }
 
     UiCard {
         theme: mix.theme
         icon: ""; title: "Apps playing now"
-        subtitle: "Each app's own volume, and where it plays. (The bar's volume popup remembers app volumes for next time.)"
         Text {
             visible: mix.sound.apps.length === 0
             text: "No app is playing sound right now."; color: mix.theme.dim
@@ -177,7 +174,7 @@ ColumnLayout {
         visible: mix.sound.cards.length > 0
         theme: mix.theme
         icon: ""; title: "Sound card modes"
-        subtitle: "Most people never need this. HDMI or the built-in speakers; for a Bluetooth headset: good sound (A2DP) or with its microphone (HFP / HSP)."
+        subtitle: "HDMI, speakers, or the Bluetooth headset profile"
         Repeater {
             model: mix.sound.cards
             delegate: UiRow {

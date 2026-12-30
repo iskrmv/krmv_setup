@@ -1,30 +1,30 @@
 # id	keys	description	command      (tab separated). Change a shortcut with SUPER + I > Keyboard shortcuts, or edit this file.
 terminal	SUPER + Return	Terminal	sh ~/.config/hypr/scripts/open-default.sh terminal
-launcher	ALT + space	App launcher (not an app? type: run <command>)	sh ~/.config/hypr/scripts/launcher.sh
+launcher	ALT + space	App launcher	sh ~/.config/hypr/scripts/launcher.sh
 files	SUPER + E	File manager	sh ~/.config/hypr/scripts/open-default.sh files
 browser	SUPER + B	Web browser	sh ~/.config/hypr/scripts/open-default.sh browser
 settings	SUPER + I	Settings	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call settings toggle
-clockapp	SUPER + C	Clock: timer, alarm, stopwatch	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call widgets clock
+clockapp	SUPER + C	Clock	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call widgets clock
 clipboard	SUPER + V	Clipboard history	sh ~/.config/hypr/scripts/clipboard.sh pick
 emoji	SUPER + period	Emoji picker	sh ~/.config/hypr/scripts/emoji.sh
-color	SUPER + SHIFT + P	Color picker (copy a hex value)	sh ~/.config/hypr/scripts/color.sh
+color	SUPER + SHIFT + P	Color picker	sh ~/.config/hypr/scripts/color.sh
 camera	SUPER + SHIFT + O	Camera	sh ~/.config/hypr/scripts/open-default.sh camera
 monitor	SUPER + SHIFT + T	System monitor (btop)	sh ~/.config/hypr/scripts/run-in-terminal.sh btop
-audio	SUPER + SHIFT + A	Choose an audio output	sh ~/.config/hypr/scripts/audio.sh select
-network	SUPER + SHIFT + N	Wi-Fi / NetworkManager menu	sh ~/.config/hypr/scripts/network.sh menu
-shot-region	SUPER + SHIFT + S	Screenshot: select an area	sh ~/.config/hypr/scripts/screenshot.sh region
-shot-monitor	Print	Screenshot: focused monitor, instantly	sh ~/.config/hypr/scripts/screenshot.sh monitor
-shot-all	CTRL + Print	Screenshot: all monitors, instantly	sh ~/.config/hypr/scripts/screenshot.sh all
-shot-window	CTRL + SHIFT + Print	Screenshot: focused window, instantly	sh ~/.config/hypr/scripts/screenshot.sh window
+audio	SUPER + SHIFT + A	Audio output	sh ~/.config/hypr/scripts/audio.sh select
+network	SUPER + SHIFT + N	Wi-Fi menu	sh ~/.config/hypr/scripts/network.sh menu
+shot-region	SUPER + SHIFT + S	Screenshot: area	sh ~/.config/hypr/scripts/screenshot.sh region
+shot-monitor	Print	Screenshot: this screen	sh ~/.config/hypr/scripts/screenshot.sh monitor
+shot-all	CTRL + Print	Screenshot: all screens	sh ~/.config/hypr/scripts/screenshot.sh all
+shot-window	CTRL + SHIFT + Print	Screenshot: this window	sh ~/.config/hypr/scripts/screenshot.sh window
 wallpaper	SUPER + W	Next wallpaper	sh ~/.config/hypr/scripts/wallpaper.sh next
-widgets	SUPER + SHIFT + W	Edit desktop widgets: move or hide	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call widgets move
-cheatsheet	SUPER + slash	Show all shortcuts	sh ~/.config/hypr/scripts/keys.sh
-reload	SUPER + R	Reload the Hyprland config	hyprctl reload && notify-send 'Hyprland' 'Config reloaded'
+widgets	SUPER + SHIFT + W	Move the desktop widgets	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call widgets move
+cheatsheet	SUPER + slash	All shortcuts	sh ~/.config/hypr/scripts/keys.sh
+reload	SUPER + R	Reload Hyprland	hyprctl reload && notify-send 'Hyprland' 'Config reloaded'
 lock	SUPER + L	Lock screen	pidof hyprlock || hyprlock
 logout	SUPER + SHIFT + E	Log out	command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'
-kill	SUPER + K	Force kill the focused app	sh ~/.config/hypr/scripts/kill-active.sh
-calculator	XF86Calculator	Calculator key: Arithmetic	arithmetic
-omen2	XF86Launch2	HP Omen key: terminal	sh ~/.config/hypr/scripts/open-default.sh terminal
-omen1	XF86Launch1	Launch key 1: terminal	sh ~/.config/hypr/scripts/open-default.sh terminal
-displaymode	XF86Display	Screen mode: laptop only / duplicate / extend / other screen only (the Fn display key)	sh ~/.config/hypr/scripts/display-mode.sh cycle
-displaymode2	SUPER + P	Screen mode (the same as the Fn display key)	sh ~/.config/hypr/scripts/display-mode.sh cycle
+kill	SUPER + K	Force close the app	sh ~/.config/hypr/scripts/kill-active.sh
+calculator	XF86Calculator	Calculator	arithmetic
+omen2	XF86Launch2	Terminal (HP Omen key)	sh ~/.config/hypr/scripts/open-default.sh terminal
+omen1	XF86Launch1	Terminal (Launch 1 key)	sh ~/.config/hypr/scripts/open-default.sh terminal
+displaymode	XF86Display	Screen mode (Fn display key)	sh ~/.config/hypr/scripts/display-mode.sh cycle
+displaymode2	SUPER + P	Screen mode	sh ~/.config/hypr/scripts/display-mode.sh cycle

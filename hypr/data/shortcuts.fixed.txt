@@ -1,21 +1,21 @@
-ALT + Tab              Switch windows (hold ALT, tap TAB, release ALT)
+ALT + Tab              Switch windows
 SUPER + Q              Close window
 SUPER + F              Fullscreen
 SUPER + T              Toggle floating
 SUPER + Arrow keys     Move focus
 SUPER + SHIFT + Arrows Move window
-SUPER + CTRL + Arrows  Resize window (hold to keep going)
+SUPER + CTRL + Arrows  Resize window
 SUPER + 1 ... 0        Go to workspace 1-10
 SUPER + SHIFT + 1...0  Move window to workspace 1-10
 SUPER + left drag      Move window
 SUPER + right drag     Resize window
-4-finger swipe L / R   Switch workspace (touchpad)
+4-finger swipe L / R   Switch workspace
 ALT + SHIFT            Switch keyboard layout (English / Russian)
 Volume keys            Volume up / down / mute
 Brightness keys        Brightness up / down
-Media keys             Play / pause / next / previous (an info box shows what happened)
+Media keys             Play / pause / next / previous
 Bar: click the clock   Clock app: timer, alarm, stopwatch
-Touchpad key           Touchpad on / off (an info box shows the state)
+Touchpad key           Touchpad on / off
 Power icon (bar)       Power menu: lock, log out, sleep, reboot, power off
 Bar: hover icons       CPU / RAM / disk details, volume + brightness sliders
 Bar: arrow in sliders  Volume: one slider per app. Brightness: night mode

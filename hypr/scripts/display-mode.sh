@@ -15,7 +15,8 @@
 # Settings > Display are kept. A screen is never switched off unless another one stays on.
 STATE="${KRMV_STATE:-$HOME/.local/state/krmv-setup}"
 mkdir -p "$STATE"
-note() { notify-send -t 3000 "Display" "$1" 2>/dev/null; }
+QUIET=""; [ "$2" = quiet ] || [ "$3" = quiet ] && QUIET=1          # called by Settings: no notification, the answer goes to stdout
+note() { if [ -n "$QUIET" ]; then case "$1" in Could*|Only\ one*) echo "$1" ;; esac; else notify-send -t 3000 "Display" "$1" 2>/dev/null; fi; }
 
 monitors_json() { hyprctl monitors all -j 2>/dev/null; }          # "all" also lists the screens that are switched off
 
@@ -45,7 +46,7 @@ go() {                # go <mode>: display.sh builds the layout from your saved 
   load
   if [ "$count" -lt 2 ]; then note "Only one screen is connected. Connect a second screen first."; return 1; fi
   case "$1" in internal|mirror|extend|external) ;; *) echo "Usage: $0 internal|mirror|extend|external|cycle|status|state|set <mode>"; return 1 ;; esac
-  out="$(sh "$(dirname "$0")/display.sh" mode "$1" 2>&1)" || { note "Could not change the screens: $out"; return 1; }
+  out="$(sh "$(dirname "$0")/display.sh" mode "$1" 2>&1)" || { note "Could not change the screens. $out"; return 1; }
   case "$1" in
     internal) note "Only the laptop screen" ;;
     mirror)   note "Duplicate: the same picture on every screen" ;;

@@ -16,6 +16,7 @@
 # The choices live in ~/.local/state/krmv-setup/appearance.conf (key=value lines). Where they go:
 #   desktop font:  the bar, panels and Settings (Quickshell reads the file; Settings tells it at once), rofi (theme/rofi/config.rasi),
 #                  the lock screen (theme/hyprlock/hyprlock.conf)
+#   colours:       the same Quickshell windows, and rofi (the values come from theme/quickshell/Palettes.qml)
 #   terminal font: kitty (theme/kitty/kitty.conf; running kitty windows reload)
 #   cursor:        Hyprland (hyprctl setcursor), GTK (gsettings + settings.ini), X11 / XWayland apps (~/.local/share/icons/default),
 #                  and the next login (conf/env.lua reads the file)
@@ -42,6 +43,20 @@ apply_desktop_font() {
   [ -f "$HYPR/theme/rofi/config.rasi" ] && sed -i -E "s|(font: \")[^\"]*( (Bold )?[0-9]+\";)|\1$f\2|" "$HYPR/theme/rofi/config.rasi"
   [ -f "$HYPR/theme/hyprlock/hyprlock.conf" ] && sed -i -E "s|^( *font_family = ).*|\1$f|" "$HYPR/theme/hyprlock/hyprlock.conf"
   return 0
+}
+apply_colors() {     # the colours of the chosen scheme and accent -> rofi
+  qml="$HYPR/theme/quickshell/Palettes.qml"; rasi="$HYPR/theme/rofi/config.rasi"
+  [ -f "$qml" ] && [ -f "$rasi" ] || return 0
+  p="$(sed -n "/\"$(cget palette tokyo-night)\":/,/}/p" "$qml" | tr '\n' ' ')"
+  c() { printf '%s' "$p" | sed -n "s/.*[ {]$1: \"\(#[0-9a-fA-F]\{6\}\)\".*/\1/p"; }
+  bg="$(c bg)"; fg="$(c fg)"; [ -n "$bg" ] && [ -n "$fg" ] || return 0
+  mix() { echo $(( (0x$(printf '%s' "$bg" | cut -c"$1") * 92 + 0x$(printf '%s' "$fg" | cut -c"$1") * 8) / 100 )); }      # the box and the selected row: a little lighter
+  alt="$(printf '#%02x%02x%02x' "$(mix 2-3)" "$(mix 4-5)" "$(mix 6-7)")"
+  [ "$(cget palette tokyo-night)" = tokyo-night ] && alt="#1f2335"
+  ac="$(cget accent "")"; [ -n "$ac" ] || ac="$(c icon)"
+  for kv in "bg $bg" "bg-alt $alt" "fg $fg" "muted $(c muted)" "dim $(c dim)" "bright $(c bright)" "accent $ac" "urgent $(c red)"; do
+    sed -i -E "s|^( +${kv%% *}: +)#[0-9a-fA-F]{6};|\1${kv#* };|" "$rasi"
+  done
 }
 apply_term_font() {
   f="$(esc "$1")"
@@ -80,6 +95,7 @@ apply_blur() {       # apply_blur on|off: the rule is made in conf/rules.lua (a 
 apply_all() {
   apply_desktop_font "$(cget font "$DEF_FONT")"
   apply_term_font "$(cget term_font "$DEF_FONT")"
+  apply_colors
   apply_cursor "$(cget cursor default)" "$(cget cursor_size 24)"
   apply_blur "$(cget blur on)"
 }
@@ -117,11 +133,11 @@ set_value() {        # set_value <key> <value>  -> checks it, saves it, applies 
       case "$2" in 24|32|48|64) ;; *) return 1 ;; esac
       cput cursor_size "$2"; apply_cursor "$(cget cursor default)" "$2" ;;
     palette)
-      case "$2" in tokyo-night|catppuccin|nord|gruvbox|dracula|rose-pine|everforest) cput palette "$2" ;; *) return 1 ;; esac ;;
+      case "$2" in tokyo-night|catppuccin|nord|gruvbox|dracula|rose-pine|everforest) cput palette "$2"; apply_colors ;; *) return 1 ;; esac ;;
     accent)
       case "$2" in
-        default) sed -i '/^accent=/d' "$CONF" 2>/dev/null; return 0 ;;
-        '#'[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) cput accent "$2" ;;
+        default) sed -i '/^accent=/d' "$CONF" 2>/dev/null; apply_colors; return 0 ;;
+        '#'[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) cput accent "$2"; apply_colors ;;
         *) return 1 ;;
       esac ;;
     transparency) case "$2" in on|off) cput transparency "$2" ;; *) return 1 ;; esac ;;

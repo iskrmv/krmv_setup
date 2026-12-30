@@ -89,11 +89,6 @@ PanelWindow {
                         }
                     }
                 }
-                Text {
-                    text: "Toggles save immediately. Drag the widgets, then press Enter to keep their places."
-                    color: mover.theme.dim
-                    font.family: mover.theme.font; font.pixelSize: mover.theme.size - 3
-                }
             }
         }
 

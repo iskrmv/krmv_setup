@@ -6,17 +6,20 @@ import Quickshell.Wayland
 
 PanelWindow {
     id: widget
-    property int posX: -1                    // -1 = default place (left side, vertically centered)
+    property int posX: -1                    // -1 = default place (right of the middle, a little above it, like docs/concept.png)
     property int posY: -1
     // options (Settings > Widgets > Clock widget)
     property bool showDay: true
     property bool showDate: true
-    property bool use24Hour: false
+    property bool use24Hour: true
     property bool withDecor: true
     property real sizeScale: 1.0
-    readonly property int defaultX: 80
+    // The default place is given for the MIDDLE of the clock, as a part of the screen: it fits every resolution, and a long day name
+    // (WEDNESDAY) grows to both sides.
+    readonly property int defaultX: Math.max(0, Math.min(screen.width - width, Math.round(screen.width * 0.705 - width / 2)))
+    readonly property int defaultY: Math.max(0, Math.round(screen.height * 0.415 - height / 2))
     readonly property int curX: posX >= 0 ? posX : defaultX
-    readonly property int curY: posY >= 0 ? posY : Math.max(0, Math.round((screen.height - height) / 2))
+    readonly property int curY: posY >= 0 ? posY : defaultY
     signal moveRequested()
 
     screen: Quickshell.screens[0]

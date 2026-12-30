@@ -221,7 +221,7 @@ case "${1:-state}" in
       auto|setdir)  sh "$S/usb-mount.sh" "$2" "$3" >/dev/null 2>&1 ;;
     esac ;;
   displaymode)   # displaymode internal|mirror|extend|external|cycle   (see display-mode.sh; the Fn display key does "cycle")
-    sh "$S/display-mode.sh" "$2" >/dev/null 2>&1 ;;
+    sh "$S/display-mode.sh" "$2" quiet 2>&1 ;;                     # prints why it did not work, or nothing
   layout)        # layout available | add <layout> | remove <layout> | next   (see layout.sh)
     sh "$S/layout.sh" "$2" "$3" ;;
   appearance)    # appearance get | cursors | pick desktop|terminal | set <key> <value> | reset   (see appearance.sh)
@@ -241,7 +241,7 @@ case "${1:-state}" in
     esac ;;
   netmerge)      # netmerge start | stop | update | autostart on|off   (scripts/netmerge.sh: Wi-Fi + phone / Ethernet together)
     shift; sh "$S/netmerge.sh" "$@" ;;
-  display)       sh "$S/display.sh" "$2" "$3" ;;                         # json | apply <lines> | keep | revert | reset
+  display)       sh "$S/display.sh" "$2" "$3" "$4" ;;                    # json | apply <lines> | keep | revert | reset | forget <screen> <mode>
   geo)           sh "$S/settings.sh" geo-set "$2" "$3" ;;
   apps)          case "$2" in list) sh "$S/settings.sh" apps-json ;; set) sh "$S/settings.sh" app-set "$3" "$4" ;; esac ;;
   mime)          case "$2" in list) sh "$S/settings.sh" mimes-json ;; find) sh "$S/settings.sh" mime-find "$3" ;; candidates) sh "$S/settings.sh" mime-candidates "$3" ;; set) sh "$S/settings.sh" mime-set "$3" "$4" ;; esac ;;

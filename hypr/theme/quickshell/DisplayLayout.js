@@ -11,6 +11,19 @@ function placed(list) { return list.filter(m => m.enabled && !m.mirror) }       
 function byName(list, name) { for (let i = 0; i < list.length; i++) if (list[i].name === name) return list[i]; return null }
 function copy(list) { return list.map(m => Object.assign({}, m)) }
 
+// what people call it: "Laptop", else the model on the box, else the connector (added when two screens would have the same name)
+function nice(list, m) {
+    const base = o => o.internal ? "Laptop" : (o.model ? o.model.replace(/^DELL /, "Dell ") : o.name)
+    const n = base(m)
+    return list.some(o => o.name !== m.name && base(o) === n) ? n + " (" + m.name + ")" : n
+}
+// connector names in a message -> the names people know
+function niceText(list, text) {
+    let t = text
+    for (const m of list) t = t.split(m.name).join(nice(list, m))
+    return t
+}
+
 // ---------------------------------------------------------------- scale
 // Hyprland only accepts a scale that gives whole logical pixels (1920 / 1.25 = 1536 is fine, 1920 / 1.75 = 1097.1 is not) and works
 // in steps of 1/120. A scale is "valid" for a resolution when both sides divide cleanly.
@@ -61,6 +74,25 @@ function resolutions(m) {                          // ["2560x1440", "1920x1080",
     for (const md of m.modes || []) { const r = md.split("@")[0]; if (out.indexOf(r) < 0) out.push(r) }
     if (out.length === 0) out.push(m.w + "x" + m.h)
     return out
+}
+function native(m) { return resolutions(m)[0] }
+// is this resolution (at this rate) one that the screen lists itself?
+function listed(m, res) { return (m.modes || []).some(md => md.split("@")[0] === res) }
+// sizes worth a button in the custom panel: the common ones that are not in the screen's own list, no bigger than the screen
+function suggestions(m) {
+    const n = native(m).split("x").map(Number)
+    return ["2560x1440", "1920x1200", "1920x1080", "1680x1050", "1600x900", "1440x1080", "1280x1024", "1280x960", "1280x800", "1280x720", "1024x768"].filter(r => {
+        const p = r.split("x").map(Number)
+        return p[0] <= n[0] && p[1] <= n[1] && !listed(m, r)
+    }).slice(0, 6)
+}
+// what is wrong with a typed size, in plain words ("" = fine)
+function checkCustom(m, w, h, hz) {
+    if (!(w >= 640 && h >= 480)) return "The smallest size is 640 \u00d7 480."
+    if (w > 7680 || h > 4320) return "The biggest size is 7680 \u00d7 4320."
+    if (w % 2 || h % 2) return "Width and height must be even numbers."
+    if (!(hz >= 24 && hz <= 500)) return "The refresh rate must be between 24 and 500 Hz."
+    return ""
 }
 function rates(m, res) {                           // [165, 144, 120, 60, 59.94] for one resolution, highest first
     const out = []

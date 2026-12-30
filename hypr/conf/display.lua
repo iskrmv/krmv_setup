@@ -30,17 +30,19 @@ if f then
       if c[7] == "0" and not internal(n) then
         offs[#offs + 1] = n
       else
+        -- hl.monitor() changes the existing rule and keeps every field that is not mentioned, so all of them are written
         local rule = {
           output = n,
+          disabled = false,
+          mirror = c[6] or "",
+          vrr = tonumber(c[8] or "") or -1,
+          bitdepth = (c[9] == "10") and 10 or 8,
+          cm = (c[10] and c[10]:match("^%w+$")) and c[10] or "srgb",
           mode = (c[2] and c[2] ~= "") and c[2] or "preferred",
           position = (c[3] and c[3] ~= "") and c[3] or "auto",
           scale = (c[4] == "auto") and "auto" or (tonumber(c[4] or "") or 1),
           transform = tonumber(c[5] or "") or 0,
         }
-        if c[6] and c[6] ~= "" then rule.mirror = c[6] end
-        if tonumber(c[8] or "") then rule.vrr = tonumber(c[8]) end
-        if c[9] == "10" then rule.bitdepth = 10 end
-        if c[10] and c[10]:match("^[%w]+$") then rule.cm = c[10] end
         hl.monitor(rule)
       end
     end

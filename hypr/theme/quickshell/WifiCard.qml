@@ -34,8 +34,8 @@ UiCard {
 
     icon: ""; title: "Wi-Fi"
     subtitle: !radio ? "Wi-Fi is switched off."
-              : current ? "Connected to " + current.ssid + ". Click another network to switch to it."
-              : "Click a network to connect."
+              : current ? "Connected to " + current.ssid + ""
+              : "Not connected"
 
     onNeedPasswordChanged: if (needPassword && msgSsid !== "") { pwFor = msgSsid }
 
