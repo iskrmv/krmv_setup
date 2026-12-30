@@ -28,7 +28,7 @@ Item {
             visible: r.subtitle !== ""
             width: parent.width
             text: r.subtitle; color: r.theme.dim; wrapMode: Text.Wrap
-            font.family: r.theme.font; font.pixelSize: r.theme.size - 3
+            font.family: r.theme.font; font.pixelSize: r.theme.size - 2
         }
     }
     Row {

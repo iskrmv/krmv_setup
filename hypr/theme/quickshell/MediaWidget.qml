@@ -14,6 +14,7 @@ Item {
     property string popupId: "media"
     property string activePopup: ""
     signal popupRequested()
+    property bool suppress: false            // a panel is open: no hover popup on top of it
 
     // The player to show: one that is playing, else a paused one, else the first one
     readonly property var player: pickPlayer()
@@ -90,7 +91,7 @@ Item {
     // ---- hover popup: stays open while the mouse is over the widget OR the popup; only one bar popup at a time ----
     property bool hoverPopup: false
     property bool showPopup: false
-    readonly property bool wantPopup: active && (hover.hovered || hoverPopup)
+    readonly property bool wantPopup: active && !suppress && (hover.hovered || hoverPopup)
     onWantPopupChanged: { if (wantPopup) { popupRequested(); showPopup = true; closeTimer.stop() } else closeTimer.restart() }
     onActivePopupChanged: { if (activePopup !== popupId && showPopup) { showPopup = false; hoverPopup = false; closeTimer.stop() } }
     Timer { id: closeTimer; interval: 250; onTriggered: media.showPopup = false }
@@ -159,7 +160,11 @@ Item {
     }
 
     // ---- the floating popup ----
-    Reveal { id: rev; open: media.showPopup && media.active }
+    Reveal {
+        id: rev
+        motion: media.theme.motion; open: media.showPopup && media.active
+        cut: media.activePopup !== "" && media.activePopup !== media.popupId
+    }
     PopupWindow {
         visible: rev.alive
         anchor.item: media
@@ -175,7 +180,7 @@ Item {
             color: media.theme.surface
             border.width: 1
             border.color: media.theme.muted
-            opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top
+            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
 
             HoverHandler { onHoveredChanged: media.hoverPopup = hovered }
 

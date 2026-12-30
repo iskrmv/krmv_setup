@@ -17,9 +17,10 @@ Rectangle {
          : kind === "ghost" ? (hot ? Qt.rgba(1, 1, 1, 0.07) : "transparent")
          : (hot ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.04))
     border.width: (kind === "primary" || kind === "ghost") ? 0 : 1
-    border.color: kind === "danger" ? theme.red : Qt.rgba(1, 1, 1, 0.14)
+    border.color: kind === "danger" ? theme.red : Qt.rgba(1, 1, 1, hot ? 0.24 : 0.12)
     opacity: active ? 1 : 0.4
     Behavior on color { ColorAnimation { duration: 90 } }
+    Rectangle { anchors.fill: parent; color: "#ffffff"; opacity: area.pressed && b.active ? 0.10 : 0 }          // pressed
 
     Row {
         id: row

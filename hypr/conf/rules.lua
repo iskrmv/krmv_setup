@@ -37,6 +37,15 @@ hl.layer_rule({
   no_anim = true,
 })
 
+-- The shell's own windows (panels, Settings, notifications, power menu, volume box ...) open and close with one effect that they draw
+-- themselves (theme/quickshell/Reveal.qml). Without this rule Hyprland played a second one on top and kept a picture of the closed
+-- panel on the screen while the next one was already opening.
+hl.layer_rule({
+  name = "krmv-ui-own-animation",
+  match = { namespace = "^krmv-ui$" },
+  no_anim = true,
+})
+
 -- Blur behind the Quickshell windows (the bar, panels, popups, Settings, notifications). It is a layer rule, switched on and off in
 -- SUPER + I > Appearance > Glass (the handle is global so `hyprctl eval` can reach it). It only shows when the windows are see-through.
 -- ignore_alpha: pixels that are almost fully transparent (the empty space around a panel) are not blurred.
@@ -51,7 +60,7 @@ if af then
 end
 krmv_blur = hl.layer_rule({
   name = "krmv-quickshell-blur",
-  match = { namespace = "^quickshell$" },
+  match = { namespace = "^(quickshell|krmv-ui)$" },
   blur = true,
   blur_popups = true,
   ignore_alpha = 0.2,

@@ -62,6 +62,11 @@ Scope {
         Component.onCompleted: { try { server.inlineReplySupported = true } catch (e) {} }
     }
 
+    // shell.qml: room to leave at the right edge (the Wi-Fi / Bluetooth panel opens in the same corner)
+    property real sideShift: 0
+
+    // The window has room to spare and lets clicks through everywhere except on the cards. It is only resized in big steps (and
+    // shrinks a moment after a card has left), never while a card is moving: that made the cards jump.
     PanelWindow {
         id: popup
         property bool typing: false            // true only while you type into a reply box
@@ -71,27 +76,70 @@ Scope {
         readonly property bool atTop: root.conf.position.indexOf("top") === 0
         readonly property bool atRight: root.conf.position.indexOf("right") > 0
         anchors { top: atTop; bottom: !atTop; right: atRight; left: !atRight }
-        margins { top: 38; bottom: 12; right: 12; left: 12 }
+        margins { top: 38; bottom: 12; right: 12 + (atTop && atRight ? root.sideShift : 0); left: 12 }
         exclusionMode: ExclusionMode.Ignore
         // Never take the keyboard from the app you are working in; ask for it only while a reply is typed.
         WlrLayershell.keyboardFocus: typing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        WlrLayershell.namespace: "krmv-ui"
         implicitWidth: 360
-        implicitHeight: list.implicitHeight
+        implicitHeight: room
+        property real room: 260
+        readonly property real roomMax: Math.max(260, (screen ? screen.height : 800) - 60)
+        function need() {
+            let h = 0
+            for (let i = 0; i < cards.count; i++) { const c = cards.itemAt(i); if (c) h += c.fullHeight }
+            return Math.min(roomMax, Math.ceil((h + 1) / 260) * 260)
+        }
+        function measure() { const n = need(); if (n > room) room = n; else shrinkTimer.restart() }
+        Timer { id: shrinkTimer; interval: 500; onTriggered: popup.room = popup.need() }
         color: "transparent"
+        mask: Region { item: list }
 
-        ColumnLayout {
+        Column {
             id: list
             width: parent.width
-            spacing: 8
+            y: popup.atTop ? 0 : parent.height - height
 
             Repeater {
+                id: cards
                 model: server.trackedNotifications
-                delegate: NotificationCard {
+                onCountChanged: popup.measure()
+                // The place of one card. It opens and closes smoothly, so the other cards glide up or down instead of jumping.
+                delegate: Item {
+                    id: slot
                     required property var modelData
-                    theme: root.theme
-                    notif: modelData
-                    onWantsTyping: on => popup.typing = on
-                    duration: root.timeout
+                    property real v: 0                    // 0 = gone ... 1 = there
+                    property var after: null              // what to do once the card has left
+                    readonly property real fullHeight: card.implicitHeight + 8
+                    onFullHeightChanged: popup.measure()
+                    width: list.width
+                    height: Math.round((card.implicitHeight + 8) * Math.min(1, v * 1.6))     // the space opens first ...
+                    clip: moveAnim.running
+                    function leave(action) {
+                        if (after !== null) return
+                        after = action
+                        popup.typing = false
+                        moveAnim.to = 0; moveAnim.duration = root.theme.motion ? 150 : 1
+                        moveAnim.restart()
+                    }
+                    Component.onCompleted: { moveAnim.to = 1; moveAnim.duration = root.theme.motion ? 240 : 1; moveAnim.start() }
+                    NumberAnimation {
+                        id: moveAnim
+                        target: slot; property: "v"; easing.type: Easing.OutCubic
+                        onFinished: if (slot.after !== null) slot.after()
+                    }
+                    NotificationCard {
+                        id: card
+                        width: parent.width; height: implicitHeight
+                        x: Math.round((1 - slot.v) * (popup.atRight ? 48 : -48))                    // ... and the card slides into it
+                        opacity: slot.v
+                        layer.enabled: moveAnim.running
+                        theme: root.theme
+                        notif: slot.modelData
+                        onWantsTyping: on => popup.typing = on
+                        onLeaving: action => slot.leave(action)
+                        duration: root.timeout
+                    }
                 }
             }
         }

@@ -31,7 +31,9 @@ PanelWindow {
     Timer { id: hideTimer; interval: 1700; onTriggered: osd.shown = false }
 
     screen: Quickshell.screens[0]
-    visible: shown || box.opacity > 0.01
+    visible: rev.alive
+    Reveal { id: rev; motion: osd.theme.motion; open: osd.shown; showMs: 140; hideMs: 140 }
+    WlrLayershell.namespace: "krmv-ui"
     anchors { bottom: true }
     margins { bottom: 110 }
     exclusionMode: ExclusionMode.Ignore
@@ -54,8 +56,7 @@ PanelWindow {
         color: osd.theme.surface
         border.width: 1
         border.color: osd.theme.muted
-        opacity: osd.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 140 } }
+        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Bottom; layer.enabled: rev.busy
 
         RowLayout {
             anchors { fill: parent; leftMargin: 18; rightMargin: 18 }

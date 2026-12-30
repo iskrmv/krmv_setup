@@ -13,7 +13,7 @@ Rectangle {
     property real remaining: 1.0          // 1 -> 0 over `duration` ms
     readonly property bool critical: notif.urgency === NotificationUrgency.Critical
 
-    Layout.fillWidth: true
+    signal leaving(var action)            // Notifications.qml slides the card out, then calls action()
     implicitHeight: content.implicitHeight + 27
     color: theme.surface
     border.width: 1
@@ -58,8 +58,8 @@ Rectangle {
         Quickshell.execDetached(["sh", "-c", "sh \"$HOME/.config/hypr/scripts/focus-app.sh\" \"$1\" \"$2\"",
                                  "_", notif.appName, notif.desktopEntry || ""])
         for (let i = 0; i < notif.actions.length; i++)
-            if (notif.actions[i].identifier === "default") { notif.actions[i].invoke(); return }
-        notif.dismiss()
+            if (notif.actions[i].identifier === "default") { const act = notif.actions[i]; leaving(() => act.invoke()); return }
+        leaving(() => card.notif.dismiss())
     }
     function sendReply() {
         if (replyInput.text.trim() === "") return
@@ -73,19 +73,21 @@ Rectangle {
 
     // The countdown. It pauses while the mouse is over the card.
     // duration 0 = stays until you close it (Settings > Notifications)
-    NumberAnimation on remaining {
-        from: 1; to: 0
-        running: card.duration > 0
-        duration: Math.max(1, card.duration)
-        paused: hover.hovered || replyInput.activeFocus      // no countdown while you read or type
-        onFinished: card.notif.expire()
+    // 20 small steps a second: less than two pixels each, so it looks smooth, for a third of the drawing work of a 60 fps animation.
+    Timer {
+        interval: 50; repeat: true
+        running: card.duration > 0 && card.remaining > 0 && !hover.hovered && !replyInput.activeFocus      // no countdown while you read or type
+        onTriggered: {
+            card.remaining = Math.max(0, card.remaining - interval / Math.max(1, card.duration))
+            if (card.remaining === 0) card.leaving(() => card.notif.expire())
+        }
     }
     HoverHandler { id: hover }
 
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: mouse => { if (mouse.button === Qt.RightButton) card.notif.dismiss(); else card.activate() }
+        onClicked: mouse => { if (mouse.button === Qt.RightButton) card.leaving(() => card.notif.dismiss()); else card.activate() }
     }
 
     ColumnLayout {
@@ -139,10 +141,18 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
+                Text {                                          // which app it comes from, small, above the title
+                    visible: text !== ""
+                    Layout.fillWidth: true
+                    text: card.notif.appName
+                    color: card.critical ? card.theme.red : card.theme.icon
+                    elide: Text.ElideRight
+                    font.family: card.theme.font; font.pixelSize: card.theme.size - 4
+                }
                 Text {
                     Layout.fillWidth: true
                     text: card.notif.summary
-                    color: card.theme.fg; font.bold: true
+                    color: card.theme.bright; font.bold: true
                     font.family: card.theme.font; font.pixelSize: card.theme.size - 1
                     elide: Text.ElideRight
                 }
@@ -156,11 +166,6 @@ Rectangle {
                     elide: Text.ElideRight
                     color: card.theme.fg
                     font.family: card.theme.font; font.pixelSize: card.theme.size - 2
-                }
-                Text {
-                    text: card.notif.appName
-                    color: card.theme.dim
-                    font.family: card.theme.font; font.pixelSize: card.theme.size - 4
                 }
             }
         }
@@ -225,7 +230,7 @@ Rectangle {
         anchors { left: parent.left; bottom: parent.bottom }
         height: 3
         visible: card.duration > 0
-        width: parent.width * card.remaining
+        width: Math.round(parent.width * card.remaining)
         color: card.critical ? card.theme.red : card.theme.icon
     }
 }

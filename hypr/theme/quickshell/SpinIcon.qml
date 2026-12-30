@@ -16,7 +16,7 @@ Item {
     readonly property color tint: spinning ? theme.icon : (area.containsMouse ? theme.icon : theme.fg)
 
     Rectangle {                                           // hover / press feedback
-        anchors.fill: parent; radius: 3
+        anchors.fill: parent
         color: Qt.rgba(1, 1, 1, area.pressed ? 0.14 : (area.containsMouse ? 0.07 : 0))
         Behavior on color { ColorAnimation { duration: 90 } }
     }

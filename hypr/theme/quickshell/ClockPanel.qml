@@ -6,10 +6,13 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import "ClockLogic.js" as L
 
 PanelWindow {
     id: panel
+    property bool open: false                 // shell.qml: should the panel be shown?
+    property bool cut: false                  // another panel takes its place
     required property var theme
     required property var engine
     signal closeRequested()
@@ -32,13 +35,16 @@ PanelWindow {
     anchors { top: true }
     margins { top: 38 }
     exclusionMode: ExclusionMode.Ignore
-    focusable: true
+    focusable: open                           // while it fades out the keyboard is already back in your window
+    WlrLayershell.namespace: "krmv-ui"         // drawn and animated here: Hyprland adds no second animation (conf/rules.lua)
+    visible: rev.alive
+    Reveal { id: rev; motion: panel.theme.motion; open: panel.open; cut: panel.cut }
     implicitWidth: 460
     implicitHeight: 600
     color: "transparent"
 
-    HyprlandFocusGrab { windows: [panel]; active: panel.visible; onCleared: panel.closeRequested() }
-    onVisibleChanged: if (visible) { message = ""; keys.forceActiveFocus() }
+    HyprlandFocusGrab { windows: [panel]; active: panel.open; onCleared: panel.closeRequested() }
+    onOpenChanged: if (open) { message = ""; keys.forceActiveFocus() }
 
     function tabBusy(i) {
         return i === 0 ? engine.alarms.some(a => a.enabled) || engine.snoozeAt > 0
@@ -149,6 +155,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
+        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
         color: panel.theme.surface
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.12)
@@ -185,10 +192,17 @@ PanelWindow {
             Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: 38
                 color: Qt.rgba(0, 0, 0, 0.25); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.08)
+                Rectangle {
+                    readonly property Item at: { tabRep.count; return tabRep.itemAt(panel.tab) }
+                    x: at ? 2 + at.x : 2; y: 2; width: at ? at.width : 0; height: parent.height - 4
+                    color: panel.theme.icon
+                    Behavior on x { enabled: panel.theme.motion && rev.v === 1; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                }
                 RowLayout {
                     anchors { fill: parent; margins: 2 }
-                    spacing: 2
+                    spacing: 2; uniformCellSizes: true
                     Repeater {
+                        id: tabRep
                         model: [ { n: "Alarm", i: "", busy: () => panel.engine.alarms.some(a => a.enabled) },
                                  { n: "Timer", i: "", busy: () => panel.engine.timerState !== "idle" },
                                  { n: "Stopwatch", i: "", busy: () => panel.engine.swRunning },
@@ -199,14 +213,16 @@ PanelWindow {
                             required property int index
                             readonly property bool sel: panel.tab === index
                             Layout.fillWidth: true; Layout.fillHeight: true
-                            color: sel ? panel.theme.icon : (tabArea.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent")
+                            color: sel ? "transparent" : (tabArea.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent")
                             Behavior on color { ColorAnimation { duration: 90 } }
                             Row {
                                 anchors.centerIn: parent
                                 spacing: 6
                                 Text { text: tabItem.modelData.i; color: tabItem.sel ? panel.theme.bg : panel.theme.dim
+                                       Behavior on color { ColorAnimation { duration: 150 } }
                                        font.family: panel.theme.font; font.pixelSize: panel.theme.size - 1 }
                                 Text { text: tabItem.modelData.n; color: tabItem.sel ? panel.theme.bg : panel.theme.fg; font.bold: tabItem.sel
+                                       Behavior on color { ColorAnimation { duration: 150 } }
                                        font.family: panel.theme.font; font.pixelSize: panel.theme.size - 2 }
                             }
                             // a small dot: something runs on this tab

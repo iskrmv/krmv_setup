@@ -30,7 +30,8 @@ if cfg.preset == "off" then
   return
 end
 pcall(hl.config, { animations = { enabled = true } })
-pcall(hl.config, { misc = { animate_manual_resizes = true, animate_mouse_windowdragging = true } })
+-- A window that you drag or resize with the mouse follows the pointer directly. (Animated, it lagged behind and felt heavy.)
+pcall(hl.config, { misc = { animate_manual_resizes = false, animate_mouse_windowdragging = false } })
 
 local function curve(name, p1, p2)
   pcall(hl.curve, name, { type = "bezier", points = { p1, p2 } })
@@ -43,30 +44,34 @@ end
 -- curves
 curve("krmv_sharp", { 0.22, 1.0 },  { 0.36, 1.0 })     -- crisp: fast start, short soft landing (ease-out quint)
 curve("krmv_out",   { 0.16, 1.0 },  { 0.30, 1.0 })     -- a little longer landing
-curve("krmv_in",    { 0.70, 0.0 },  { 0.84, 0.0 })     -- things that leave
-curve("krmv_over",  { 0.34, 1.30 }, { 0.64, 1.0 })     -- small overshoot
-curve("krmv_boing", { 0.30, 1.75 }, { 0.50, 1.0 })     -- bigger overshoot
+curve("krmv_boing", { 0.30, 1.35 }, { 0.50, 1.0 })     -- a bounce (only for windows that appear)
 
 -- the styles you can pick in Settings
 local windowStyles = { pop = "popin 85%", slide = "slide", gnome = "gnomed", fade = "popin 100%" }
 local workspaceStyles = { slide = "slide", vertical = "slidevert", fade = "fade", slidefade = "slidefade 25%" }
 
+-- Two rules keep things from lying on top of each other:
+--   1. What closes leaves FAST and right away (short, the same ease-out curve). It used to start slowly: after 200 of the 250 ms
+--      a closing window or panel was still 75 % visible, while the next one was already open in the same place.
+--   2. The old and the new workspace move with the SAME curve and the SAME speed, so they stay edge to edge. With different curves
+--      the new one slid over the old one by almost the whole screen.
+-- A bounce (playful) is used only for windows that appear. A bouncing move or workspace would run into its neighbours.
 -- the presets: speed (higher = slower) per group, curve, and the default styles
 local presets = {
-  sharp   = { c = "krmv_sharp", cin = "krmv_in", win = "popin 93%",  ws = "slide",         layers = "fade",
-              s = { wIn = 3,   wOut = 2.5, wMove = 3, fIn = 3,   fOut = 2.5, fSwitch = 3, fDim = 4, fLayers = 2.5, layers = 2.5, border = 4,  ws = 3 } },
-  calm    = { c = "krmv_out",   cin = "krmv_in", win = "popin 95%",  ws = "fade",          layers = "fade",
-              s = { wIn = 3.5, wOut = 3,   wMove = 3.5, fIn = 3.5, fOut = 3, fSwitch = 3.5, fDim = 5, fLayers = 3, layers = 3, border = 5, ws = 4 } },
-  smooth  = { c = "krmv_out",   cin = "krmv_in", win = "popin 82%",  ws = "slidefade 24%", layers = "fade",
-              s = { wIn = 5,   wOut = 4,   wMove = 5, fIn = 5,   fOut = 4,   fSwitch = 5, fDim = 6, fLayers = 4,   layers = 4,   border = 8,  ws = 6 } },
-  playful = { c = "krmv_boing", cin = "krmv_in", win = "popin 65%",  ws = "slide",         layers = "popin 85%",
-              s = { wIn = 6,   wOut = 4,   wMove = 6, fIn = 6,   fOut = 4,   fSwitch = 6, fDim = 7, fLayers = 4,   layers = 5,   border = 10, ws = 7 } },
+  sharp   = { c = "krmv_sharp", move = "krmv_sharp", win = "popin 93%",  ws = "slide",         layers = "fade",
+              s = { wIn = 2.6, wOut = 1.6, wMove = 2.8, fIn = 2, fOut = 1.2, fSwitch = 2, fDim = 3, fLayers = 1.6, layers = 1.8, border = 4,  ws = 3 } },
+  calm    = { c = "krmv_out",   move = "krmv_out", win = "popin 95%",  ws = "fade",          layers = "fade",
+              s = { wIn = 3.5, wOut = 2,   wMove = 3.5, fIn = 3, fOut = 1.6, fSwitch = 3, fDim = 4, fLayers = 2.2, layers = 2.2, border = 5, ws = 4 } },
+  smooth  = { c = "krmv_out",   move = "krmv_out", win = "popin 82%",  ws = "slidefade 24%", layers = "fade",
+              s = { wIn = 5,   wOut = 2.6, wMove = 5, fIn = 4,   fOut = 2,   fSwitch = 4, fDim = 5, fLayers = 2.6, layers = 2.8,  border = 8,  ws = 6 } },
+  playful = { c = "krmv_boing", move = "krmv_out",   win = "popin 65%",  ws = "slide",         layers = "popin 85%",
+              s = { wIn = 5,   wOut = 2.6, wMove = 5, fIn = 3,   fOut = 2,   fSwitch = 4, fDim = 5, fLayers = 2.6, layers = 3,   border = 8,  ws = 5 } },
 }
 
 local p = presets[cfg.preset]
 if cfg.preset == "classic" then
   -- Hyprland's defaults stay as they are. Only a style you picked yourself is applied on top.
-  p = { c = "krmv_out", cin = "krmv_in", win = "popin 87%", ws = "slide", layers = "fade",
+  p = { c = "krmv_out", move = "krmv_out", win = "popin 87%", ws = "slide", layers = "fade",
         s = { wIn = 4.1, wOut = 1.5, wMove = 4.8, ws = 2 } }
   if cfg.window == "auto" and cfg.workspace == "auto" then return end
 end
@@ -76,31 +81,29 @@ local win = windowStyles[cfg.window] or p.win
 local ws = workspaceStyles[cfg.workspace] or p.ws
 local s = p.s
 
-anim("global", s.wMove or 4, p.c)
+anim("global", s.wMove or 4, p.move)
 -- windows
 anim("windowsIn",   s.wIn,   p.c,   win)
-anim("windowsOut",  s.wOut,  p.cin, win)
-anim("windowsMove", s.wMove, p.c)
+anim("windowsOut",  s.wOut,  p.move, win)
+anim("windowsMove", s.wMove, p.move)
 -- fades
 if s.fIn then
-  anim("fadeIn", s.fIn, p.c);           anim("fadeOut", s.fOut, p.cin)
-  anim("fadeSwitch", s.fSwitch, p.c);   anim("fadeDim", s.fDim, p.c)
-  anim("fadeShadow", s.fDim, p.c);      anim("fadeLayers", s.fLayers, p.c)
-  anim("fadeLayersIn", s.fLayers, p.c); anim("fadeLayersOut", s.fLayers, p.cin)
+  local m = p.move                       -- (never the bounce: a fade cannot be more than fully visible)
+  anim("fadeIn", s.fIn, m);           anim("fadeOut", s.fOut, m)
+  anim("fadeSwitch", s.fSwitch, m);   anim("fadeDim", s.fDim, m)
+  anim("fadeShadow", s.fDim, m);      anim("fadeLayers", s.fLayers, m)
+  anim("fadeLayersIn", s.fLayers, m); anim("fadeLayersOut", s.fLayers, m)
+  -- popups: menus of apps, and the bar's popups. The bar draws its own opening effect, so this one is only a breath.
+  anim("fadePopups", 0.8, m); anim("fadePopupsIn", 0.8, m); anim("fadePopupsOut", 0.8, m)
 end
--- layers: rofi, the bar's popups, notifications
+-- layers: rofi and other programs (the panels, Settings and notifications animate themselves: conf/rules.lua, "krmv-ui")
 if s.layers then
-  anim("layers",    s.layers, p.c,   p.layers)
+  anim("layers",    s.layers, p.move,   p.layers)
   anim("layersIn",  s.layers, p.c,   p.layers)
-  anim("layersOut", s.layers, p.cin, p.layers)
+  anim("layersOut", s.layers, p.move, p.layers)
 end
 -- borders
-if s.border then anim("border", s.border, p.c) end
--- workspaces (and the special workspace, vertical when the workspaces slide up and down)
-local vertical = (cfg.workspace == "vertical")
-anim("workspaces",    s.ws, p.c,   ws)
-anim("workspacesIn",  s.ws, p.c,   ws)
-anim("workspacesOut", s.ws, p.cin, ws)
-anim("specialWorkspace",    s.ws, p.c,   vertical and "slidefadevert 20%" or "slidefadevert 20%")
-anim("specialWorkspaceIn",  s.ws, p.c,   "slidefadevert 20%")
-anim("specialWorkspaceOut", s.ws, p.cin, "slidefadevert 20%")
+if s.border then anim("border", s.border, p.move) end
+-- workspaces (and the special workspace, which slides up and down)
+for _, leaf in ipairs({ "workspaces", "workspacesIn", "workspacesOut" }) do anim(leaf, s.ws, p.move, ws) end
+for _, leaf in ipairs({ "specialWorkspace", "specialWorkspaceIn", "specialWorkspaceOut" }) do anim(leaf, s.ws, p.move, "slidefadevert 20%") end

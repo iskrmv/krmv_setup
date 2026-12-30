@@ -12,6 +12,7 @@ Rectangle {
     implicitWidth: label.implicitWidth + 28
     implicitHeight: 32
     color: (area.containsMouse && active) ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+    Behavior on color { ColorAnimation { duration: 90 } }
     border.width: 1
     border.color: accent ? theme.icon : theme.muted
     opacity: active ? 1 : 0.4

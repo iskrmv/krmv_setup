@@ -15,7 +15,9 @@ Rectangle {
     implicitHeight: 34
     color: Qt.rgba(0, 0, 0, 0.25)
     border.width: 1
-    border.color: input.activeFocus ? theme.icon : Qt.rgba(1, 1, 1, 0.12)
+    border.color: input.activeFocus ? theme.icon : Qt.rgba(1, 1, 1, hov.hovered ? 0.24 : 0.12)
+    Behavior on border.color { ColorAnimation { duration: 110 } }
+    HoverHandler { id: hov; cursorShape: Qt.IBeamCursor }
 
     TextInput {
         id: input

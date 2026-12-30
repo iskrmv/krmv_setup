@@ -7,13 +7,17 @@ import Quickshell.Wayland
 
 PanelWindow {
     id: menu
+    property bool open: false
     required property var theme
     signal closeRequested()
 
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay      // above everything, also above fullscreen windows
-    focusable: true
+    focusable: open
+    WlrLayershell.namespace: "krmv-ui"
+    visible: rev.alive
+    Reveal { id: rev; motion: menu.theme.motion; open: menu.open; showMs: 160; from: 0.96 }
     color: "transparent"
 
     readonly property var actions: [
@@ -40,15 +44,15 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(0.102, 0.106, 0.149, 0.94)
-        opacity: menu.visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 120 } }
+        color: Qt.alpha(menu.theme.bg, 0.94)
+        opacity: rev.v
 
         MouseArea { anchors.fill: parent; onClicked: menu.closeRequested() }
 
         ColumnLayout {
             anchors.centerIn: parent
             spacing: 10
+            scale: rev.scale; layer.enabled: rev.busy
 
             Text {
                 Layout.alignment: Qt.AlignHCenter
@@ -80,9 +84,16 @@ PanelWindow {
                         id: btn
                         required property var modelData
                         implicitWidth: 126; implicitHeight: 118
-                        color: area.containsMouse ? "#292e42" : "#1f2335"
+                        color: Qt.rgba(1, 1, 1, area.pressed ? 0.13 : (area.containsMouse ? 0.09 : 0.035))
+                        Behavior on color { ColorAnimation { duration: 110 } }
+                        Rectangle {                              // the accent line grows from the middle
+                            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+                            height: 2; color: menu.theme.icon
+                            width: area.containsMouse ? parent.width : 0
+                            Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        }
                         border.width: 1
-                        border.color: area.containsMouse ? menu.theme.icon : menu.theme.muted
+                        border.color: Qt.rgba(1, 1, 1, area.containsMouse ? 0.2 : 0.08)
 
                         Column {
                             anchors.centerIn: parent
@@ -106,7 +117,7 @@ PanelWindow {
                                 font.family: menu.theme.font; font.pixelSize: menu.theme.size - 3
                             }
                         }
-                        MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: menu.choose(btn.modelData.cmd) }
+                        MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: menu.choose(btn.modelData.cmd) }
                     }
                 }
             }

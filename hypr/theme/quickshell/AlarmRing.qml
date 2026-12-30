@@ -12,7 +12,9 @@ PanelWindow {
     required property var engine
 
     screen: { const f = Hyprland.focusedMonitor; for (const s of Quickshell.screens) if (f && s.name === f.name) return s; return Quickshell.screens[0] }
-    visible: engine.ringing
+    visible: rev.alive
+    Reveal { id: rev; motion: ring.theme.motion; open: ring.engine.ringing; cut: true }
+    WlrLayershell.namespace: "krmv-ui"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: engine.ringing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
@@ -26,6 +28,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
+        opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
         color: ring.theme.surface
         border.width: 1
         border.color: ring.theme.icon

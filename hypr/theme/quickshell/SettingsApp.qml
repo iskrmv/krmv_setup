@@ -8,6 +8,7 @@ import Quickshell.Wayland
 
 PanelWindow {
     id: app
+    property bool open: false                      // shell.qml: should Settings be shown?
     required property var theme
     property var widgets: []                       // [{ id, name, enabled }] from shell.qml
     signal closeRequested()
@@ -15,6 +16,23 @@ PanelWindow {
     signal optionChanged(string key, var value)
     signal widgetToggled(string id, bool on)
     signal moveWidgetsRequested()
+    signal motionChanged(bool on)                  // Animations > Preset: "Off" switches the shell's own effects off too
+    signal displayPicked(string kind, var value)   // something was chosen in the picker for the Display page
+    signal mimeChanged()
+
+    // A page is built the first time you open it and then kept. (All twelve used to be built when the bar started, and every page
+    // took part in every update of the state.)
+    component PageLoader: Loader {
+        id: pl
+        property int no: 0
+        property bool seen: false
+        readonly property bool here: app.open && app.page === no
+        onHereChanged: if (here) seen = true
+        Component.onCompleted: if (here) seen = true
+        active: seen
+        visible: app.page === no
+        Layout.fillWidth: true
+    }
 
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
@@ -58,8 +76,8 @@ PanelWindow {
     readonly property var sideOrder: [0, 1, 2, 10, 3, 11, 4, 5, 6, 7, 8, 9]
     readonly property var pages: [
         { name: "Display",  icon: "\uf108", desc: "Arrange your screens, resolution, refresh rate, scale, rotation and stretched games." },
-        { name: "Appearance", icon: "\uf1fc", desc: "Fonts and the mouse cursor." },
-        { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi, private DNS and net-merge." },
+        { name: "Appearance", icon: "\uf1fc", desc: "Colours, glass, fonts and the mouse cursor." },
+        { name: "Network",  icon: "\uf1eb", desc: "Airplane mode, Wi-Fi, VPN, private DNS and net-merge." },
         { name: "Sound",    icon: "\uf028", desc: "Where the sound goes, plug sounds and how loud your laptop can be." },
         { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard layouts." },
         { name: "Widgets",  icon: "\uf009", desc: "What lives on your desktop and in the top bar." },
@@ -75,11 +93,19 @@ PanelWindow {
     anchors { left: true; right: true; top: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.namespace: "krmv-ui"             // drawn and animated here: Hyprland adds no second animation (conf/rules.lua)
+    visible: rev.alive
+    Reveal { id: rev; motion: app.theme.motion; open: app.open; showMs: 170; from: 0.96 }
     color: "transparent"
 
-    onVisibleChanged: if (visible) { refresh(); fade.restart(); pageEntered() }
-    onPageChanged: { fade.restart(); flick.contentY = 0; pageEntered() }
+    onOpenChanged: if (open) pageEntered(); else { captureId = ""; picker.close() }
+    onPageChanged: {
+        flick.contentY = 0
+        if (open && theme.motion) { fade.stop(); pageCol.opacity = 0; fadeWait.restart() }      // the window itself is still opening: one effect is enough
+        if (open) pageEntered()
+    }
+    Timer { id: fadeWait; interval: 12; onTriggered: fade.restart() }            // after the page has been built, so no frame is skipped
     function pageEntered() {
         refresh()
         if (page !== 2 && dnsBusy === "") dnsMsg = ""
@@ -92,8 +118,8 @@ PanelWindow {
     // every page slides in a little and fades in
     ParallelAnimation {
         id: fade
-        NumberAnimation { target: pageCol; property: "opacity"; from: 0; to: 1; duration: 170 }
-        NumberAnimation { target: pageCol; property: "y"; from: 44; to: 28; duration: 190; easing.type: Easing.OutCubic }
+        NumberAnimation { target: pageCol; property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+        NumberAnimation { target: pageCol; property: "y"; from: 38; to: 28; duration: 190; easing.type: Easing.OutCubic }
     }
 
     // ---- talking to the backend ----
@@ -224,13 +250,14 @@ PanelWindow {
     function picked(value) {
         if (pickKind === "vpn") { slow(["vpn", "import", value], "import"); return }
         if (pickKind.indexOf("profile:") === 0) { act(["sound", "profile", pickKind.substring(8), value]); return }
-        if (pickKind.indexOf("disp:") === 0) { displayPage.picked(pickKind.substring(5), value); return }
+        if (pickKind.indexOf("disp:") === 0) { displayPicked(pickKind.substring(5), value); return }
         if (pickKind === "layout") { act(["layout", "add", value]); return }
         if (pickKind.indexOf("role:") === 0) { act(["apps", "set", pickKind.substring(5), value]); reloadApps.restart(); return }
-        if (pickKind.indexOf("mime:") === 0) { act(["mime", "set", pickKind.substring(5), value]); mimeRefresh.restart(); return }
+        if (pickKind.indexOf("mime:") === 0) { act(["mime", "set", pickKind.substring(5), value]); mimeChanged(); return }
         act(["appearance", "set", pickKind === "terminal" ? "term_font" : "font", value])
         fontMsg = "Font changed to " + value + "."
     }
+    Timer { id: reloadApps; interval: 900; onTriggered: app.loadApps() }
     function loadCursors() { callApi(["appearance", "cursors"], t => { app.cursors = parse(t, []) }) }
     function parse(text, fallback) { try { return JSON.parse(text) } catch (e) { return fallback } }
 
@@ -246,7 +273,7 @@ PanelWindow {
         id: wifiListProc
         stdout: StdioCollector { onStreamFinished: { app.wifiList = app.parse(text, app.wifiList); app.scanning = false } }
     }
-    Timer { interval: 12000; repeat: true; running: app.visible && app.page === 2 && app.joiningSsid === ""; onTriggered: app.loadWifi(false) }
+    Timer { interval: 12000; repeat: true; running: app.open && app.page === 2 && app.joiningSsid === ""; onTriggered: app.loadWifi(false) }
     function joinWifi(ssid, pass) {
         joiningSsid = ssid; joinMsg = ""; joinMsgSsid = ""; joinNeedPw = false
         if (wifiJoinProc.running) wifiJoinProc.running = false      // clicked another network: switch to the new one
@@ -365,7 +392,7 @@ PanelWindow {
         actProc.running = true
     }
     Process { id: actProc; onExited: app.runNext() }
-    Timer { interval: 4000; running: app.visible; repeat: true
+    Timer { interval: 4000; running: app.open; repeat: true
             onTriggered: { if (!actProc.running) app.refresh(); if (app.page === 6) app.loadCamera() } }
 
     // ---- display changes (DisplayPage.qml): Apply tries the whole layout, then 15 seconds to keep it or it goes back by itself ----
@@ -396,7 +423,7 @@ PanelWindow {
     Timer { id: sensTimer; interval: 160; onTriggered: app.act(["input", "set", "mouse_sens", String(app.pendingSens)]) }
 
     // ---- window ----
-    Shortcut { sequence: "Escape"; enabled: app.captureId === ""; onActivated: app.closeRequested() }
+    Shortcut { sequence: "Escape"; enabled: app.captureId === "" && !picker.showing; onActivated: app.closeRequested() }
     // while a shortcut waits for new keys, this item receives every key press
     Item {
         id: keyCatcher
@@ -409,15 +436,12 @@ PanelWindow {
         }
     }
     onCaptureIdChanged: if (captureId !== "") keyCatcher.forceActiveFocus()
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.55); MouseArea { anchors.fill: parent; onClicked: app.closeRequested() } }
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.55); opacity: rev.v; MouseArea { anchors.fill: parent; onClicked: app.closeRequested() } }
 
     Rectangle {
         id: win
         anchors.centerIn: parent
-        opacity: app.visible ? 1 : 0
-        scale: app.visible ? 1 : 0.97
-        Behavior on opacity { NumberAnimation { duration: 140 } }
-        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
         width: Math.min(app.width - 80, 1040); height: Math.min(app.height - 80, 700)
         color: app.theme.surface
         border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
@@ -429,7 +453,15 @@ PanelWindow {
             width: 220
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
             color: Qt.rgba(0, 0, 0, 0.22)
+            Rectangle { anchors { right: parent.right; top: parent.top; bottom: parent.bottom } width: 1; color: Qt.rgba(1, 1, 1, 0.06) }
+            Rectangle {                                  // the mark of the open page slides to the next one
+                readonly property Item at: { sideRep.count; return sideRep.itemAt(app.sideOrder.indexOf(app.page)) }
+                z: 1; width: 3; x: 14; color: app.theme.icon
+                y: at ? sideCol.y + at.y : 0; height: at ? at.height : 0
+                Behavior on y { enabled: app.theme.motion && rev.v === 1; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            }
             ColumnLayout {
+                id: sideCol
                 anchors { fill: parent; margins: 14 }
                 spacing: 4
                 RowLayout {
@@ -449,6 +481,7 @@ PanelWindow {
                     }
                 }
                 Repeater {
+                    id: sideRep
                     model: app.sideOrder
                     delegate: Rectangle {
                         id: item
@@ -458,7 +491,7 @@ PanelWindow {
                         readonly property bool sel: app.page === index
                         Layout.fillWidth: true; Layout.preferredHeight: 40
                         color: sel ? Qt.rgba(1, 1, 1, 0.07) : (hov.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
-                        Rectangle { width: 3; height: parent.height; color: app.theme.icon; visible: item.sel }
+                        Behavior on color { ColorAnimation { duration: 110 } }
                         Row {
                             anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                             spacing: 14
@@ -480,6 +513,15 @@ PanelWindow {
             }
         }
 
+        // where you are on a long page
+        Rectangle {
+            visible: flick.contentHeight > flick.height + 1
+            anchors { right: parent.right; rightMargin: 3 }
+            z: 2; width: 3; color: flick.moving ? app.theme.icon : Qt.rgba(1, 1, 1, 0.18)
+            Behavior on color { ColorAnimation { duration: 160 } }
+            height: Math.max(40, flick.height * flick.height / Math.max(1, flick.contentHeight))
+            y: (flick.height - height) * Math.max(0, Math.min(1, flick.contentY / Math.max(1, flick.contentHeight - flick.height)))
+        }
         // ===== page =====
         Flickable {
             id: flick
@@ -511,12 +553,12 @@ PanelWindow {
                 }
 
                 // =================================================== DISPLAY
-                ColumnLayout {
-                    visible: app.page === 0
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 0; sourceComponent: ColumnLayout {
+                    spacing: 16
 
                     DisplayPage {
                         id: displayPage
+                        Connections { target: app; function onDisplayPicked(kind, value) { displayPage.picked(kind, value) } }
                         theme: app.theme
                         monitors: app.st.monitors
                         screenMode: app.st.screenMode
@@ -573,16 +615,15 @@ PanelWindow {
                         }
                         UiButton { theme: app.theme; icon: "\uf0c5"; text: "Copy the Steam launch option"; onClicked: app.act(["stretch", "copy"]) }
                     }
-                }
+                } }
 
                 // =================================================== APPEARANCE
-                ColumnLayout {
-                    visible: app.page === 1
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 1; sourceComponent: ColumnLayout {
+                    spacing: 16
 
                     UiCard {
                         theme: app.theme
-                        icon: "\uf53f"; title: "Colours"
+                        icon: "\udb80\udfd8"; title: "Colours"
                         subtitle: "The colours of the bar, panels, popups, Settings and notifications. Pick a scheme, then (if you like) your own accent colour for the icons and highlights."
                         Flow {
                             Layout.fillWidth: true; spacing: 8
@@ -736,12 +777,11 @@ PanelWindow {
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
                     }
-                }
+                } }
 
                 // =================================================== NETWORK
-                ColumnLayout {
-                    visible: app.page === 2
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 2; sourceComponent: ColumnLayout {
+                    spacing: 16
 
                     UiCard {
                         theme: app.theme
@@ -864,12 +904,11 @@ PanelWindow {
                         UiButton { theme: app.theme; text: "Show which connections it uses"; active: app.st.netMerge.running === true
                                    onClicked: app.act(["open", "netmerge"]) }
                     }
-                }
+                } }
 
                 // =================================================== SOUND
-                ColumnLayout {
-                    visible: app.page === 3
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 3; sourceComponent: ColumnLayout {
+                    spacing: 16
                     SoundMixer {
                         theme: app.theme
                         sound: app.st.sound
@@ -937,12 +976,11 @@ PanelWindow {
                             UiButton { theme: app.theme; text: "Open the folder"; onClicked: app.act(["open", "plug-sounds"]) }
                         }
                     }
-                }
+                } }
 
                 // =================================================== INPUT
-                ColumnLayout {
-                    visible: app.page === 4
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 4; sourceComponent: ColumnLayout {
+                    spacing: 16
                     UiCard {
                         theme: app.theme
                         icon: "\uf245"; title: "Mouse"
@@ -1038,12 +1076,11 @@ PanelWindow {
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
                         }
                     }
-                }
+                } }
 
                 // =================================================== WIDGETS
-                ColumnLayout {
-                    visible: app.page === 5
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 5; sourceComponent: ColumnLayout {
+                    spacing: 16
                     UiCard {
                         theme: app.theme
                         icon: "\uf009"; title: "On the desktop and in the bar"
@@ -1087,12 +1124,11 @@ PanelWindow {
                             }
                         }
                     }
-                }
+                } }
 
                 // =================================================== PRIVACY
-                ColumnLayout {
-                    visible: app.page === 6
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 6; sourceComponent: ColumnLayout {
+                    spacing: 16
                     UiCard {
                         theme: app.theme
                         icon: "\uf0ea"; title: "Clipboard history"
@@ -1175,12 +1211,11 @@ PanelWindow {
                                        onClicked: { if (/^[A-Za-z0-9._-]+$/.test(geoApp.text)) { app.act(["geo", geoApp.text, "true"]); geoApp.text = "" } } }
                         }
                     }
-                }
+                } }
 
                 // =================================================== APPS
-                ColumnLayout {
-                    visible: app.page === 7
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 7; sourceComponent: ColumnLayout {
+                    spacing: 16
 
                     UiCard {
                         theme: app.theme
@@ -1200,7 +1235,6 @@ PanelWindow {
                                 UiButton { theme: app.theme; text: "Change"; onClicked: app.pickApp(role.modelData) }
                             }
                         }
-                        Timer { id: reloadApps; interval: 900; onTriggered: app.loadApps() }
                     }
 
                     UiCard {
@@ -1214,6 +1248,7 @@ PanelWindow {
                         }
                         Timer { id: mimeDebounce; interval: 300; onTriggered: app.searchMimes(mimeFilter.text) }
                         Timer { id: mimeRefresh; interval: 900; onTriggered: app.searchMimes(mimeFilter.text) }
+                        Connections { target: app; function onMimeChanged() { mimeRefresh.restart() } }
                         Repeater {
                             model: app.mimeResults
                             delegate: UiRow {
@@ -1229,12 +1264,11 @@ PanelWindow {
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 2
                         }
                     }
-                }
+                } }
 
                 // =================================================== SHORTCUTS
-                ColumnLayout {
-                    visible: app.page === 8
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 8; sourceComponent: ColumnLayout {
+                    spacing: 16
 
                     Rectangle {
                         visible: app.bindMsg !== ""
@@ -1291,12 +1325,11 @@ PanelWindow {
                             }
                         }
                     }
-                }
+                } }
 
                 // =================================================== DEVICES (page 10: phone + USB drives)
-                ColumnLayout {
-                    visible: app.page === 10
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 10; sourceComponent: ColumnLayout {
+                    spacing: 16
 
                     BluetoothCard {
                         theme: app.theme
@@ -1423,12 +1456,11 @@ PanelWindow {
                             }
                         }
                     }
-                }
+                } }
 
                 // =================================================== NOTIFICATIONS (page 11)
-                ColumnLayout {
-                    visible: app.page === 11
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 11; sourceComponent: ColumnLayout {
+                    spacing: 16
                     UiCard {
                         theme: app.theme
                         icon: "\uf0f3"; title: "Notifications"
@@ -1477,12 +1509,11 @@ PanelWindow {
                             }
                         }
                     }
-                }
+                } }
 
                 // =================================================== SYSTEM
-                ColumnLayout {
-                    visible: app.page === 9
-                    Layout.fillWidth: true; spacing: 16
+                PageLoader { no: 9; sourceComponent: ColumnLayout {
+                    spacing: 16
                     UiCard {
                         theme: app.theme
                         icon: "\uf011"; title: "Screen off and sleep"
@@ -1533,7 +1564,7 @@ PanelWindow {
                                 theme: app.theme; current: app.st.animations.preset
                                 options: [ { label: "Off", value: "off" }, { label: "Sharp", value: "sharp" }, { label: "Classic", value: "classic" },
                                            { label: "Calm", value: "calm" }, { label: "Smooth", value: "smooth" }, { label: "Playful", value: "playful" } ]
-                                onPicked: v => app.act(["animations", "preset", v])
+                                onPicked: v => { app.act(["animations", "preset", v]); app.motionChanged(v !== "off") }
                             }
                         }
                         UiRow {
@@ -1572,7 +1603,7 @@ PanelWindow {
                         subtitle: "Removes the package cache, old logs and other leftovers. Opens in a terminal so you see what happens."
                         UiButton { theme: app.theme; icon: "\uf1f8"; text: "Clean up the system"; onClicked: app.act(["open", "cleanup"]) }
                     }
-                }
+                } }
             }
         }
     }

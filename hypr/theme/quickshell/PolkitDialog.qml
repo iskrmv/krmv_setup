@@ -18,7 +18,9 @@ Scope {
 
     PanelWindow {
         id: dlg
-        visible: agent.isActive && pk.flow !== null
+        visible: rev.alive
+        Reveal { id: rev; motion: pk.theme.motion; open: agent.isActive && pk.flow !== null; cut: true }
+        WlrLayershell.namespace: "krmv-ui"
         screen: Quickshell.screens[0]
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -37,6 +39,7 @@ Scope {
         Rectangle {
             id: card
             anchors.fill: parent
+            opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
             implicitHeight: col.implicitHeight + 36
             color: pk.theme.surface
             border.width: 1

@@ -18,6 +18,7 @@ Scope {
     property int steps: 0                    // TAB presses that arrived while the window list was loading
     property var clients: []
     property int index: 0
+    readonly property int first: Math.max(0, Math.min(index - 3, clients.length - 8))
 
     function next() { if (shown) index = (index + 1) % clients.length; else { steps += 1; load() } }
     function prev() { if (shown) index = (index - 1 + clients.length) % clients.length; else { steps -= 1; load() } }
@@ -66,17 +67,20 @@ Scope {
     }
 
     PanelWindow {
-        visible: sw.shown
+        visible: rev.alive
+        Reveal { id: rev; motion: sw.theme.motion; open: sw.shown; cut: true; showMs: 110; from: 0.97 }     // closes at once: you are already in the other window
+        WlrLayershell.namespace: "krmv-ui"
         screen: Quickshell.screens[0]
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None     // keys keep going to Hyprland, so TAB can be pressed again
         implicitWidth: row.implicitWidth + 32
-        implicitHeight: 150
+        implicitHeight: 162
         color: "transparent"
 
         Rectangle {
             anchors.fill: parent
+            opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
             color: sw.theme.surface
             border.width: 1
             border.color: sw.theme.muted
@@ -87,16 +91,13 @@ Scope {
                 spacing: 10
                 Repeater {
                     // at most 8 tiles around the selection
-                    model: {
-                        const n = sw.clients.length
-                        const start = Math.max(0, Math.min(sw.index - 3, n - 8))
-                        return sw.clients.slice(start, start + 8).map((c, i) => ({ c: c, i: start + i }))
-                    }
+                    // (sw.first only changes when the row has to scroll, so TAB does not rebuild the tiles and reload their icons)
+                    model: sw.clients.slice(sw.first, sw.first + 8).map((c, i) => ({ c: c, i: sw.first + i }))
                     delegate: Rectangle {
                         id: tile
                         required property var modelData
                         readonly property bool current: modelData.i === sw.index
-                        width: 150; height: 112
+                        width: 150; height: 124
                         color: current ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
                         border.width: current ? 2 : 1
                         border.color: current ? sw.theme.icon : sw.theme.muted

@@ -16,7 +16,9 @@ Item {
     property var shown: []
     property alias query: input.text                      // the text in the search box (can also be preset)
     signal picked(var value)
-    visible: false
+    visible: rev.alive
+    readonly property bool showing: rev.open
+    Reveal { id: rev; motion: dlg.theme.motion; showMs: 150; hideMs: 90; from: 0.95 }
     anchors.fill: parent
     z: 50
 
@@ -26,10 +28,10 @@ Item {
         fontPreview = !!(opts && opts.fontPreview)
         input.text = ""
         refilter()
-        visible = true
+        rev.open = true
         input.forceActiveFocus()
     }
-    function close() { visible = false }
+    function close() { rev.open = false }
 
     // 0 = best. -1 = no match
     function rank(label, q) {
@@ -55,14 +57,20 @@ Item {
     }
 
     // dim the window behind, click outside closes
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.55); MouseArea { anchors.fill: parent; onClicked: dlg.close() } }
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.55); opacity: rev.v; MouseArea { anchors.fill: parent; enabled: rev.open; onClicked: dlg.close() } }
 
     Rectangle {
         id: card
         width: Math.min(460, parent.width - 40)
-        height: Math.min(parent.height - 60, 120 + Math.min(10, Math.max(1, dlg.shown.length)) * 38)
-        anchors.centerIn: parent
-        color: dlg.theme.surface
+        // the top edge stays where it is; the list below it gets shorter and longer (like the launcher), so the search box never moves
+        function heightFor(n) { return Math.min(parent.height - 60, 120 + (hintText.visible ? hintText.implicitHeight + 10 : 0) + Math.min(10, Math.max(1, n)) * 38) }
+        height: heightFor(dlg.shown.length)
+        Behavior on height { enabled: dlg.theme.motion && rev.open && !rev.busy; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round((parent.height - heightFor(dlg.all.length)) / 2)
+        clip: true
+        opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
+        color: Qt.alpha(dlg.theme.surface, 1)            // solid: the page behind it must not shine through
         border.color: dlg.theme.muted; border.width: 1
         MouseArea { anchors.fill: parent }                // clicks inside do not reach the dimmed backdrop
 
@@ -84,6 +92,7 @@ Item {
                     font.family: dlg.theme.font; font.pixelSize: dlg.theme.size
                     onTextChanged: dlg.refilter()
                     Keys.onPressed: event => {
+                        if (!rev.open) { event.accepted = true; return }         // already closing: do not pick twice
                         if (event.key === Qt.Key_Escape) { dlg.close(); event.accepted = true }
                         else if (event.key === Qt.Key_Down) { list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1); event.accepted = true }
                         else if (event.key === Qt.Key_Up) { list.currentIndex = Math.max(0, list.currentIndex - 1); event.accepted = true }
@@ -103,6 +112,7 @@ Item {
             ListView {
                 id: list
                 Layout.fillWidth: true; Layout.fillHeight: true
+                visible: dlg.shown.length > 0
                 clip: true; model: dlg.shown; currentIndex: 0
                 boundsBehavior: Flickable.StopAtBounds
                 onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
@@ -120,17 +130,18 @@ Item {
                         font.pixelSize: dlg.theme.size + (dlg.fontPreview ? 2 : 0)
                     }
                     MouseArea {
-                        id: rowMa; anchors.fill: parent; hoverEnabled: true
+                        id: rowMa; anchors.fill: parent; hoverEnabled: true; enabled: rev.open
                         onClicked: { dlg.picked(row.modelData.value); dlg.close() }
                     }
                 }
             }
             Text {
                 visible: dlg.shown.length === 0
-                Layout.fillWidth: true; text: "Nothing matches"; color: dlg.theme.dim
+                Layout.fillWidth: true; Layout.fillHeight: true; text: "Nothing matches"; color: dlg.theme.dim
                 font.family: dlg.theme.font; font.pixelSize: dlg.theme.size - 1
             }
             Text {
+                id: hintText
                 visible: dlg.hint !== ""
                 Layout.fillWidth: true; wrapMode: Text.Wrap; text: dlg.hint; color: dlg.theme.dim
                 font.family: dlg.theme.font; font.pixelSize: dlg.theme.size - 2

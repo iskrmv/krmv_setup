@@ -1,5 +1,5 @@
 // ~/.config/hypr/theme/quickshell/shell.qml
-// Other files: Chip, Slider, RamIcon, Clock, Toggle, TrayMenu, NetPanel, BtPanel, PowerMenu, Osd, MediaWidget, MarqueeText, ClockFace, DesktopClock, WidgetMover, ClockEngine, ClockPanel, AlarmRing, PanelButton, Notifications, NotificationCard, NetSpeedWidget, MediaOutputWidget, MediaControls, MediaExtras (.qml) - must live in this same folder
+// Other files: Reveal (the one open / close effect), SmoothSize, Workspaces, Chip, Slider, RamIcon, Clock, Toggle, TrayMenu, NetPanel, BtPanel, PowerMenu, Osd, MediaWidget, MarqueeText, ClockFace, DesktopClock, WidgetMover, ClockEngine, ClockPanel, AlarmRing, PanelButton, Notifications, NotificationCard, NetSpeedWidget, MediaOutputWidget, MediaControls, MediaExtras (.qml) - must live in this same folder
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -32,6 +32,7 @@ ShellRoot {
             icon: a,               // ONE color for ALL icons (off state: muted, problem: red)
             surface: Qt.alpha(p.bg, glassOn ? glassAlpha : 1),     // the background of windows, panels and popups (a little see-through)
             font: root.fontFamily, size: 14,
+            motion: root.motion,   // false = no opening / closing effects (Settings > System > Animations > Off)
             naturalScroll: false,   // keep false: Hyprland already handles scroll direction (the sliders detect a trackpad themselves)
             trayHide: ["nm-applet", "networkmanager", "nm-tray", "blueman"]  // tray apps to hide (matched against id or title)
         })
@@ -45,6 +46,12 @@ ShellRoot {
     }
 
     property string fontFamily: "JetBrainsMono Nerd Font"
+    property bool motion: true
+    Process {
+        running: true
+        command: ["sh", "-c", "grep -qx 'preset=off' \"$HOME/.local/state/krmv-setup/animations.conf\" 2>/dev/null && echo off || echo on"]
+        stdout: StdioCollector { onStreamFinished: root.motion = text.trim() !== "off" }
+    }
     Process {
         running: true
         command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/appearance.sh", "get"]
@@ -58,9 +65,9 @@ ShellRoot {
     property bool volEngaged: false        // volume icon / popup in use (then no OSD)
     property bool brightEngaged: false
     property bool osdReady: false          // ignore the changes that happen while the bar starts
-    property string cpuTip: "CPU\nmeasuring..."
-    property string memTip: "RAM\n..."
-    property string diskTip: "Disk\n..."
+    property string cpuTip: "CPU\nUsage: measuring...\nLoad: 0.00 0.00 0.00"
+    property string memTip: "RAM\nUsed: ...\nFree: ...\nTotal: ..."
+    property string diskTip: "Disk (/)\nUsed: ...\nTotal: ...\nUsage: ..."
     property bool cpuHover: false
     property bool memHover: false
     property bool diskHover: false
@@ -211,7 +218,12 @@ ShellRoot {
     Process {
         id: clientsProc
         command: ["sh", "-c", "hyprctl clients -j | jq -r '.[].class'"]
-        stdout: StdioCollector { onStreamFinished: root.runningClasses = text.trim().split("\n") }
+        stdout: StdioCollector {
+            onStreamFinished: {                          // the same apps as before: keep the list, so the rows are not built again
+                const now = text.trim().split("\n").filter((c, i, a) => a.indexOf(c) === i).sort()
+                if (now.join("\n") !== root.runningClasses.join("\n")) root.runningClasses = now
+            }
+        }
     }
     function refreshClients() { clientsProc.running = true }
     function computeSilent() {
@@ -275,7 +287,6 @@ ShellRoot {
         Column {
             width: parent ? parent.width : 300
             spacing: 12
-            Component.onCompleted: root.refreshClients()
 
             Rectangle { width: parent.width; height: 1; color: root.theme.muted }
 
@@ -345,7 +356,7 @@ ShellRoot {
                             visible: !appRow.hasStream
                             Layout.fillWidth: true
                             elide: Text.ElideRight
-                            text: "  no sound right now, applies when it plays"
+                            text: "  not playing now"
                             color: root.theme.dim
                             font.family: root.theme.font; font.pixelSize: root.theme.size - 3
                         }
@@ -432,6 +443,7 @@ ShellRoot {
 
     function closePanel() {
         if (openPanel !== "") { closedName = openPanel; closedAt = Date.now() }
+        settling = true; settleTimer.restart()             // (first, so there is no moment in which a hover popup could open)
         openPanel = ""
     }
     function togglePanel(name) {
@@ -439,9 +451,14 @@ ShellRoot {
         if (closedName === name && Date.now() - closedAt < 400) return   // the outside click was on this very icon
         panelScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
         openPanel = name
+        activePopup = "panel"                              // any hover popup that is still open disappears at once
     }
     // a panel (Wi-Fi, Bluetooth, clock) opens only on the screen you are on, not on every screen at once
     property string panelScreen: ""
+    // while a panel is open, and until it has faded out, the hover popups of the bar stay away
+    property bool settling: false
+    Timer { id: settleTimer; interval: 200; onTriggered: root.settling = false }
+    readonly property bool panelBusy: openPanel !== "" || settling
     function onPanelScreen(scr) { return panelScreen === "" || !scr || scr.name === panelScreen }
 
     // ---- Keyboard layout indicator (EN / RU), updated by Hyprland events ----
@@ -733,7 +750,8 @@ ShellRoot {
     property bool settingsOpen: false
     SettingsApp {
         id: settingsApp
-        visible: root.settingsOpen
+        open: root.settingsOpen
+        onMotionChanged: on => root.motion = on
         theme: root.theme
         hasBattery: root.hasBatt
         widgets: root.widgetList
@@ -835,12 +853,18 @@ ShellRoot {
         else osd.showMessage(p.isPlaying ? "play" : "pause", p.isPlaying ? "Playing" : "Paused", p.trackTitle)
     }
     Timer { interval: 4000; running: true; onTriggered: root.osdReady = true }
+    // the app list of the mixer is read when the popup opens, so it is ready before the small arrow is clicked
+    onVolEngagedChanged: if (volEngaged) refreshClients()
     onVolumeChanged: if (osdReady && !volEngaged) osd.show("volume", volume, muted)
     onMutedChanged: if (osdReady && !volEngaged) osd.show("volume", volume, muted)
     onBrightPctChanged: if (osdReady && hasBright && !brightEngaged) osd.show("brightness", brightPct, false)
 
     // ---- Notification daemon + popups (replaces mako) ----
-    Notifications { theme: root.theme }
+    Notifications {
+        theme: root.theme
+        // the Wi-Fi / Bluetooth panel opens in the same corner: the notifications step aside
+        sideShift: (root.openPanel === "wifi" || root.openPanel === "bt") && root.onPanelScreen(Quickshell.screens[0]) ? 352 : 0
+    }
 
     // ---- Data collection (event driven or slow polling, to save battery) ----
     Process {
@@ -895,7 +919,7 @@ ShellRoot {
     Timer { id: brightDebounce; interval: 40; onTriggered: brightProc.running = true }
     Process {
         id: wifiProc
-        command: ["sh", "-c", "nmcli radio wifi; echo --; nmcli -t -f TYPE,STATE device; echo --; nmcli -t -f active,signal,ssid dev wifi | grep '^yes:' | head -1"]
+        command: ["sh", "-c", "nmcli radio wifi; echo --; nmcli -t -f TYPE,STATE device; echo --; nmcli -t -f active,signal,ssid dev wifi list --rescan no | grep '^yes:' | head -1"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const parts = text.split("--\n")
@@ -959,10 +983,12 @@ ShellRoot {
 
             PanelWindow {
                 id: bar
+                readonly property real popupMax: Math.max(300, Math.min(900, scope.modelData.height - 60))
                 screen: scope.modelData
                 anchors { top: true; left: true; right: true }
                 implicitHeight: 32
                 color: root.theme.surface
+                Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Qt.rgba(1, 1, 1, 0.05) }      // a hair of an edge
 
                 // Left
                 RowLayout {
@@ -972,18 +998,7 @@ ShellRoot {
 
                     Chip { theme: root.theme; icon: "\uf303"; onClicked: Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/launcher.sh"]) }
 
-                    Repeater {
-                        model: Hyprland.workspaces
-                        delegate: Text {
-                            required property var modelData
-                            visible: modelData.id > 0
-                            text: modelData.id
-                            color: modelData.focused ? root.theme.cyan : root.theme.muted
-                            font.family: root.theme.font; font.pixelSize: root.theme.size; font.bold: modelData.focused
-                            MouseArea { anchors.fill: parent; onClicked: modelData.activate() }
-                        }
-                    }
-
+                    Workspaces { theme: root.theme; model: Hyprland.workspaces }
                 }
 
                 // Center
@@ -992,7 +1007,10 @@ ShellRoot {
                     anchors.centerIn: parent
                     theme: root.theme
                     engine: clockEngine
-                    suppressPopup: root.openPanel === "clock"
+                    suppressPopup: root.panelBusy
+                    lit: root.openPanel === "clock"
+                    activePopup: root.activePopup
+                    onPopupRequested: root.activePopup = "clock"
                     onClicked: root.togglePanel("clock")
                 }
 
@@ -1003,7 +1021,7 @@ ShellRoot {
                     x: Math.round((leftRow.x + leftRow.width + barClock.x - width) / 2)
                     theme: root.theme
                     maxWidth: Math.max(120, barClock.x - (leftRow.x + leftRow.width) - 48)
-                    activePopup: root.activePopup
+                    activePopup: root.activePopup; suppress: root.panelBusy
                     onPopupRequested: root.activePopup = "media"
                 }
 
@@ -1014,7 +1032,7 @@ ShellRoot {
 
                     Chip {
                         theme: root.theme
-                        popupId: "netspeed"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "netspeed"
+                        popupId: "netspeed"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "netspeed"
                         visible: root.widgetEnabled.netspeedbar === true
                         icon: "\uDB81\uDCC5"
                         label: root.netSpeedText
@@ -1022,27 +1040,25 @@ ShellRoot {
                         tip: root.netSpeedTip
                     }
 
-                    Chip { theme: root.theme; icon: "\uf2db"; tip: root.cpuTip; popupId: "cpu"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "cpu"; onHoveredChanged: root.cpuHover = hovered }
-                    Chip { theme: root.theme; ramIcon: true;    tip: root.memTip; popupId: "mem"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "mem"; onHoveredChanged: root.memHover = hovered }
-                    Chip { theme: root.theme; icon: "\uf0a0"; tip: root.diskTip; popupId: "disk"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "disk"; onHoveredChanged: root.diskHover = hovered }
+                    Chip { theme: root.theme; icon: "\uf2db"; tip: root.cpuTip; popupId: "cpu"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "cpu"; onHoveredChanged: root.cpuHover = hovered }
+                    Chip { theme: root.theme; ramIcon: true;    tip: root.memTip; popupId: "mem"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "mem"; onHoveredChanged: root.memHover = hovered }
+                    Chip { theme: root.theme; icon: "\uf0a0"; tip: root.diskTip; popupId: "disk"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "disk"; onHoveredChanged: root.diskHover = hovered }
 
                     Chip {
                         theme: root.theme
                         icon: "\uf11c"
                         label: root.kbLayout
                         tip: "Current layout: " + root.kbLayout + (root.kbName !== "" ? " (" + root.kbName + ")" : "")
-                             + "
-Click or ALT + SHIFT: next layout"
-                             + "
-Right-click: add / remove layouts"
-                        popupId: "kb"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "kb"
+                             + "\nClick or ALT + SHIFT: next layout"
+                             + "\nRight-click: add / remove layouts"
+                        popupId: "kb"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "kb"
                         onClicked: Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", "next"])
                         onRightClicked: Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/layout.sh"])
                     }
 
                     Chip {
                         theme: root.theme
-                        popupId: "bright"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "bright"
+                        popupId: "bright"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "bright"
                         visible: root.hasBright
                         icon: "\uf185"
                         label: Math.round(root.brightPct * 100) + "%"
@@ -1051,6 +1067,7 @@ Right-click: add / remove layouts"
                         sliderValue: root.brightPct
                         sliderTitle: "Brightness " + Math.round(root.brightPct * 100) + "%"
                         extra: nightMixer
+                        maxHeight: 190
                         onSliderMoved: v => root.setBrightness(v)
                         onEngagedChanged: root.brightEngaged = engaged
                         onScrolled: (dy, inv) => root.setBrightness(root.brightPct + root.controlScrollDelta(dy, inv))
@@ -1058,7 +1075,7 @@ Right-click: add / remove layouts"
 
                     Chip {
                         theme: root.theme
-                        popupId: "vol"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "vol"
+                        popupId: "vol"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "vol"
                         icon: root.muted ? "\uf026" : "\uf028"
                         iconColor: root.muted ? root.theme.red : root.theme.icon
                         label: Math.round(root.volume * 100) + "%"
@@ -1067,6 +1084,7 @@ Right-click: add / remove layouts"
                         sliderValue: root.volume
                         sliderTitle: (root.muted ? "Volume (muted) " : "Volume ") + Math.round(root.volume * 100) + "%"
                         extra: appMixer
+                        maxHeight: root.appRows.length <= 6 ? 500 : bar.popupMax
                         onSliderMoved: v => root.setVolume(v)
                         onClicked: root.toggleMute()
                         onEngagedChanged: root.volEngaged = engaged
@@ -1075,15 +1093,15 @@ Right-click: add / remove layouts"
 
                     Chip {
                         theme: root.theme
-                        popupId: "net"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "net"
+                        popupId: "net"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "net"
                         // ethernet / wifi / off - follows the internet status
                         icon: root.netType === "ethernet" ? "\uDB80\uDE00" : "\uDB81\uDDAA"
                         // the Wi-Fi symbol shows the signal strength; with Wi-Fi off it is shown dimmed with a slash (and in a readable colour)
                         wifiLevel: root.netType === "ethernet" ? -1 : ((root.wifiOn || root.netType === "wifi") ? root.wifiLevel : 0)
                         wifiOff: root.netType !== "ethernet" && !root.wifiOn && root.netType !== "wifi"
                         iconColor: root.netType !== "none" ? root.theme.icon : root.theme.fg
-                        tip: root.openPanel === "wifi" ? "" : (
-                            root.netType === "ethernet" ? "Ethernet connected" + (root.wifiName ? "\nWi-Fi: " + root.wifiName : "")
+                        lit: root.openPanel === "wifi"
+                        tip: (root.netType === "ethernet" ? "Ethernet connected" + (root.wifiName ? "\nWi-Fi: " + root.wifiName : "")
                             : root.netType === "wifi" ? root.wifiName
                             : (root.wifiOn ? "Not connected" : "Internet off"))
                         onClicked: root.togglePanel("wifi")
@@ -1091,16 +1109,17 @@ Right-click: add / remove layouts"
 
                     Chip {
                         theme: root.theme
-                        popupId: "bt"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "bt"
+                        popupId: "bt"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "bt"
                         icon: "\uf293"
                         iconColor: root.btOn ? root.theme.icon : root.theme.muted
-                        tip: root.openPanel === "bt" ? "" : (root.btOn ? "Bluetooth on" : "Bluetooth off")
+                        lit: root.openPanel === "bt"
+                        tip: root.btOn ? "Bluetooth on" : "Bluetooth off"
                         onClicked: root.togglePanel("bt")
                     }
 
                     Chip {
                         theme: root.theme
-                        popupId: "batt"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "batt"
+                        popupId: "batt"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "batt"
                         visible: root.hasBatt
                         batteryLevel: Math.round(root.battPct); batteryCharging: root.battCharging       // a drawn battery with the charge in it
                         iconColor: root.theme.icon
@@ -1116,12 +1135,11 @@ Right-click: add / remove layouts"
                             required property var modelData
                             visible: !root.theme.trayHide.some(h => (String(modelData.id) + " " + String(modelData.title)).toLowerCase().indexOf(h) >= 0)
                             implicitWidth: 20; implicitHeight: 20
-                            Component.onCompleted: console.log("tray item:", modelData.id, "|", modelData.title)
+                            Component.onCompleted: console.log("tray item:", modelData.id, "|", modelData.title)      // README: how to hide a tray icon
                             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                             onClicked: mouse => {
                                 if (mouse.button === Qt.MiddleButton) modelData.secondaryActivate()
                                 else if (mouse.button === Qt.RightButton || modelData.onlyMenu) {
-                                    console.log("tray menu:", modelData.id, "hasMenu =", modelData.hasMenu)
                                     if (trayMenu.isOpen) trayMenu.closeMenu(); else trayMenu.openMenu()
                                 } else focusProc.running = true   // jump to the app's window if it has one
                             }
@@ -1131,7 +1149,8 @@ Right-click: add / remove layouts"
                                 command: ["sh", "-c", "sh \"$HOME/.config/hypr/scripts/focus-app.sh\" \"$1\" \"$2\"", "_", String(trayItem.modelData.id), String(trayItem.modelData.title)]
                                 onExited: code => { if (code !== 0) trayItem.modelData.activate() }
                             }
-                            TrayMenu { id: trayMenu; theme: root.theme; sni: trayItem.modelData; target: trayItem }
+                            TrayMenu { id: trayMenu; theme: root.theme; sni: trayItem.modelData; target: trayItem
+                                       popupId: "tray:" + trayItem.modelData.id; activePopup: root.activePopup; onPopupRequested: root.activePopup = popupId; maxHeight: bar.popupMax }
                             IconImage { anchors.fill: parent; source: trayItem.modelData.icon }
                         }
                     }
@@ -1139,10 +1158,10 @@ Right-click: add / remove layouts"
                     // Power button at the far right edge: opens the power menu
                     Chip {
                         theme: root.theme
-                        popupId: "power"; activePopup: root.activePopup; onPopupRequested: root.activePopup = "power"
+                        popupId: "power"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "power"
                         icon: "\uf011"
                         tip: "Power menu"
-                        onClicked: root.powerOpen = true
+                        onClicked: { root.activePopup = "panel"; root.powerOpen = true }
                     }
                 }
             }
@@ -1152,7 +1171,8 @@ Right-click: add / remove layouts"
                 theme: root.theme
                 wifiOn: root.wifiOn
                 ethernet: root.ethUp
-                visible: root.openPanel === "wifi" && root.onPanelScreen(scope.modelData)
+                cut: root.openPanel !== "" && root.openPanel !== "wifi"
+                open: root.openPanel === "wifi" && root.onPanelScreen(scope.modelData)
                 onCloseRequested: root.closePanel()
                 onPowerChanged: on => root.wifiOn = on
             }
@@ -1161,14 +1181,15 @@ Right-click: add / remove layouts"
                 screen: scope.modelData
                 theme: root.theme
                 engine: clockEngine
-                visible: root.openPanel === "clock" && root.onPanelScreen(scope.modelData)
+                cut: root.openPanel !== "" && root.openPanel !== "clock"
+                open: root.openPanel === "clock" && root.onPanelScreen(scope.modelData)
                 onCloseRequested: root.closePanel()
             }
 
             PowerMenu {
                 screen: scope.modelData
                 theme: root.theme
-                visible: root.powerOpen
+                open: root.powerOpen
                 onCloseRequested: root.powerOpen = false
             }
 
@@ -1176,7 +1197,8 @@ Right-click: add / remove layouts"
                 screen: scope.modelData
                 theme: root.theme
                 btOn: root.btOn
-                visible: root.openPanel === "bt" && root.onPanelScreen(scope.modelData)
+                cut: root.openPanel !== "" && root.openPanel !== "bt"
+                open: root.openPanel === "bt" && root.onPanelScreen(scope.modelData)
                 onCloseRequested: root.closePanel()
                 onPowerChanged: on => root.btOn = on
             }

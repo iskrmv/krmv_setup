@@ -9,6 +9,9 @@ Item {
     required property var theme
     property var engine: null               // ClockEngine, used to mark days with reminders
     property bool suppressPopup: false      // true while the clock app is open
+    property string activePopup: ""         // only one popup of the bar is open at a time (see Chip.qml)
+    property bool lit: false                // the clock app is open
+    signal popupRequested()
     signal clicked()
     implicitWidth: label.implicitWidth
     implicitHeight: 30
@@ -49,9 +52,20 @@ Item {
         font.pixelSize: clock.theme.size
     }
 
+    Rectangle {
+        anchors { fill: parent; leftMargin: -10; rightMargin: -10; topMargin: 3; bottomMargin: 3 }
+        color: Qt.rgba(1, 1, 1, clock.lit || area.containsMouse ? 0.08 : 0)
+        Behavior on color { ColorAnimation { duration: 110 } }
+    }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: clock.clicked() }
 
-    Reveal { id: rev; open: area.containsMouse && !clock.suppressPopup }
+    readonly property bool wantPopup: area.containsMouse && !suppressPopup
+    onWantPopupChanged: if (wantPopup) popupRequested()
+    Reveal {
+        id: rev
+        motion: clock.theme.motion; open: clock.wantPopup
+        cut: clock.suppressPopup || (clock.activePopup !== "" && clock.activePopup !== "clock")
+    }
     PopupWindow {
         visible: rev.alive
         anchor.item: clock
@@ -68,7 +82,7 @@ Item {
             color: clock.theme.surface
             border.color: clock.theme.muted
             border.width: 1
-            opacity: rev.v; scale: 0.9 + 0.1 * rev.v; transformOrigin: Item.Top
+            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
 
             ColumnLayout {
                 id: col
@@ -98,7 +112,7 @@ Item {
                             required property string modelData
                             width: 34; height: 24
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                            text: modelData; color: clock.theme.muted
+                            text: modelData; color: clock.theme.dim
                             font.family: clock.theme.font; font.pixelSize: clock.theme.size - 2
                         }
                     }

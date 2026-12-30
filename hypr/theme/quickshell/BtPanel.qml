@@ -4,9 +4,12 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Wayland
 
 PanelWindow {
     id: panel
+    property bool open: false                 // shell.qml: should the panel be shown?
+    property bool cut: false                  // another panel takes its place
     required property var theme
     property bool btOn: false
     signal closeRequested()
@@ -20,12 +23,16 @@ PanelWindow {
     anchors { top: true; right: true }
     margins { top: 38; right: 12 }
     exclusionMode: ExclusionMode.Ignore
-    focusable: true
+    focusable: open                           // while it fades out the keyboard is already back in your window
+    WlrLayershell.namespace: "krmv-ui"         // drawn and animated here: Hyprland adds no second animation (conf/rules.lua)
+    visible: rev.alive
+    Reveal { id: rev; motion: panel.theme.motion; open: panel.open; cut: panel.cut }
     implicitWidth: 340
-    implicitHeight: col.implicitHeight + 28
+    implicitHeight: boxSize.window
+    SmoothSize { id: boxSize; target: Math.ceil(col.implicitHeight) + 28; shown: rev.alive; motion: panel.theme.motion }
     color: "transparent"
 
-    onVisibleChanged: if (visible) { status = ""; refresh() }
+    onOpenChanged: if (open) { status = ""; refresh() }
 
     function refresh() { listProc.running = true }
     function startScan() {
@@ -50,7 +57,7 @@ PanelWindow {
 
     Shortcut { sequence: "Escape"; onActivated: panel.closeRequested() }
     // Closes when you click outside the panel
-    HyprlandFocusGrab { windows: [panel]; active: panel.visible; onCleared: panel.closeRequested() }
+    HyprlandFocusGrab { windows: [panel]; active: panel.open; onCleared: panel.closeRequested() }
 
     ListModel { id: devModel }
 
@@ -88,10 +95,13 @@ PanelWindow {
     }
     Process { id: powerProc; onExited: refreshTimer.start() }
     Timer { id: refreshTimer; interval: 1500; onTriggered: panel.refresh() }
-    Timer { interval: 2000; running: panel.visible && panel.scanning; repeat: true; onTriggered: panel.refresh() }
+    Timer { interval: 2000; running: panel.open && panel.scanning; repeat: true; onTriggered: panel.refresh() }
 
     Rectangle {
-        anchors.fill: parent
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: boxSize.size
+        clip: true
+        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
         color: panel.theme.surface
         border.color: panel.theme.muted
         border.width: 1
@@ -143,7 +153,9 @@ PanelWindow {
                     required property bool paired
                     required property string devName
                     width: ListView.view.width; height: 34
-                    color: ma.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
+                    color: Qt.rgba(1, 1, 1, ma.pressed ? 0.12 : (ma.containsMouse ? 0.08 : (row.connected ? 0.05 : 0)))
+                    Behavior on color { ColorAnimation { duration: 90 } }
+                    Rectangle { visible: row.connected; width: 2; height: parent.height; color: panel.theme.icon }      // the one in use
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 8
                         Text { text: row.connected ? "\uf00c" : "\uf293"; color: row.connected ? panel.theme.icon : panel.theme.fg; font.family: panel.theme.font; font.pixelSize: panel.theme.size }
@@ -152,7 +164,7 @@ PanelWindow {
                     }
                     MouseArea {
                         id: ma
-                        anchors.fill: parent; hoverEnabled: true
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: mouse => {
                             if (mouse.button === Qt.RightButton) panel.run(["bluetoothctl", "remove", row.mac], "Removing...")
