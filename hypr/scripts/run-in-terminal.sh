@@ -15,7 +15,8 @@ case "$(basename "$term")" in
   wezterm)    exec "$term" start -- "$@" ;;
   ghostty)    exec "$term" -e "$@" ;;
   konsole)    exec "$term" -e "$@" ;;
-  gnome-terminal) exec "$term" -- "$@" ;;
+  gnome-terminal|ptyxis|kgx) exec "$term" -- "$@" ;;
+  xfce4-terminal|terminator) exec "$term" -x "$@" ;;
   xterm)      exec "$term" -e "$@" ;;
   *)          exec "$term" -e "$@" ;;
 esac

@@ -1,10 +1,14 @@
 // PickerDialog.qml - a search-and-pick list inside the Settings window (a Quickshell replacement for rofi lists).
 //   picker.open("Title", items, { hint: "...", fontPreview: true })    items: [{ label: "Name", value: anything, family: "Font" }]
+//                                  more per item: icon: "name" (then every row has room for a picture), section: "Heading" (shown while nothing is typed)
+//                                  { commands: true } offers what you typed as a program of your own: "cmd:..." or "term:..." (in the terminal)
 //   signal picked(var value)
 // Type to search: names that START with the letters come first, then a later word starting with them, then anywhere inside,
 // then a loose match (the letters in order). Up / Down move, Enter picks, Escape closes, a click picks.
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Widgets
 
 Item {
     id: dlg
@@ -12,6 +16,8 @@ Item {
     property string title: ""
     property string hint: ""
     property bool fontPreview: false
+    property bool icons: false
+    property bool commands: false
     property var all: []
     property var shown: []
     property alias query: input.text                      // the text in the search box (can also be preset)
@@ -26,6 +32,8 @@ Item {
         title = t; all = items || []
         hint = (opts && opts.hint) || ""
         fontPreview = !!(opts && opts.fontPreview)
+        commands = !!(opts && opts.commands)
+        icons = all.some(x => x.icon !== undefined)
         input.text = ""
         refilter()
         rev.open = true
@@ -53,6 +61,8 @@ Item {
         }
         for (let b = 0; b < 3; b++) buckets[b].sort((x, y) => x.label.length - y.label.length)    // shorter (closer to what you typed) first
         shown = [].concat(buckets[0], buckets[1], buckets[2], buckets[3], buckets[4])
+        const own = input.text.trim()
+        if (commands && own !== "") shown = shown.concat([{ label: "Run  " + own, value: "cmd:" + own, icon: "" }, { label: "Run in the terminal  " + own, value: "term:" + own, icon: "" }])
         list.currentIndex = shown.length > 0 ? 0 : -1
     }
 
@@ -120,14 +130,29 @@ Item {
                     id: row
                     required property var modelData
                     required property int index
-                    width: ListView.view.width; height: 38
-                    color: ListView.isCurrentItem ? Qt.rgba(1, 1, 1, 0.10) : (rowMa.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
+                    readonly property bool now: modelData.now === true
+                    // the heading of a section belongs to its first row
+                    readonly property string heading: input.text.trim() === "" && modelData.section && (index === 0 || dlg.shown[index - 1].section !== modelData.section) ? modelData.section : ""
+                    width: ListView.view.width; height: heading !== "" ? 64 : 38
+                    color: "transparent"
                     Text {
-                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 10 }
-                        text: row.modelData.label; elide: Text.ElideRight
-                        color: row.ListView.isCurrentItem ? dlg.theme.icon : dlg.theme.fg
-                        font.family: dlg.fontPreview && row.modelData.family ? row.modelData.family : dlg.theme.font
-                        font.pixelSize: dlg.theme.size + (dlg.fontPreview ? 2 : 0)
+                        visible: row.heading !== ""
+                        x: 10; y: 6; text: row.heading; color: dlg.theme.dim
+                        font.family: dlg.theme.font; font.pixelSize: dlg.theme.size - 2
+                    }
+                    Rectangle {
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 38
+                        color: row.ListView.isCurrentItem ? Qt.rgba(1, 1, 1, 0.10) : (rowMa.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
+                        AppIcon { id: pic; visible: dlg.icons; theme: dlg.theme; icon: row.modelData.icon || ""; size: 20; x: 10; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            anchors { left: parent.left; right: tick.left; verticalCenter: parent.verticalCenter; leftMargin: dlg.icons ? 42 : 10; rightMargin: 10 }
+                            text: row.modelData.label; elide: Text.ElideRight; textFormat: Text.PlainText
+                            color: row.ListView.isCurrentItem ? dlg.theme.icon : dlg.theme.fg
+                            font.family: dlg.fontPreview && row.modelData.family ? row.modelData.family : dlg.theme.font
+                            font.pixelSize: dlg.theme.size + (dlg.fontPreview ? 2 : 0)
+                        }
+                        Text { id: tick; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } text: row.now ? "\uf00c" : ""; color: dlg.theme.icon
+                               font.family: dlg.theme.font; font.pixelSize: dlg.theme.size - 1 }
                     }
                     MouseArea {
                         id: rowMa; anchors.fill: parent; hoverEnabled: true; enabled: rev.open

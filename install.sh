@@ -60,7 +60,7 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
     # Wi-Fi QR code; "camera in use" in the bar
     qrencode inotify-tools psmisc
     # media keys, camera, XWayland + Qt/GTK Wayland support (root GUI apps like Ventoy and PINCE need XWayland and xhost)
-    playerctl snapshot imagemagick gamescope jmtpfs libmtp alsa-utils geoclue xorg-xwayland xorg-xhost qt5-wayland qt6-wayland
+    playerctl snapshot imagemagick python gamescope jmtpfs libmtp alsa-utils geoclue xorg-xwayland xorg-xhost qt5-wayland qt6-wayland
     xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm   # Qt's X11 plugin needs these (PINCE, Ventoy GUI)
     # neovim (for LazyVim): editor, tools and language-server helpers
     neovim lazygit tree-sitter-cli nodejs npm unzip
@@ -271,7 +271,6 @@ if [ ! -f /usr/share/applications/yazi.desktop ] && [ ! -f "$HOME/.local/share/a
     'Terminal=true' 'Icon=system-file-manager' 'MimeType=inode/directory;' 'Categories=Utility;FileManager;' \
     > "$HOME/.local/share/applications/yazi.desktop"
 fi
-command -v xdg-mime >/dev/null 2>&1 && xdg-mime default yazi.desktop inode/directory || true
 
 # swayimg is the default image viewer (PNG, JPEG, GIF, WebP, HEIF/HEIC, AVIF, SVG, TIFF, BMP, JXL, RAW ...)
 # A user-edited swayimg.desktop is left alone; otherwise generate one covering all common image formats.
@@ -282,11 +281,11 @@ if [ ! -f "$HOME/.local/share/applications/swayimg.desktop" ]; then
     'Icon=image-x-generic' "MimeType=$IMG_MIME_LIST" 'Terminal=false' 'Categories=Graphics;Viewer;' \
     > "$HOME/.local/share/applications/swayimg.desktop"
 fi
-if command -v xdg-mime >/dev/null 2>&1; then
-  for m in "${IMG_MIMES[@]}"; do
-    xdg-mime default swayimg.desktop "$m"
-  done
-fi
+
+# Android apps (.apk): a double click opens them with Android Translation Layer. That is set up later, in Settings > Apps.
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Android app' "Exec=sh $CFG/hypr/scripts/android.sh open %f" 'Icon=application-x-executable' \
+  'Terminal=false' 'NoDisplay=true' 'MimeType=application/vnd.android.package-archive;' \
+  > "$HOME/.local/share/applications/krmv-apk.desktop"
 
 # "Settings" and "Clock" show up in the app launcher (type settings, clock, timer or alarm in rofi), with their own icons
 install -Dm644 "$HERE/hypr/theme/icons/krmv-clock.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/krmv-clock.svg"

@@ -45,7 +45,7 @@ PanelWindow {
 
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
-    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", speed: "normal", window: "auto", workspace: "auto", popup: "grow" }, stretch: { enabled: false, width: 1440, height: 1080 },
+    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", speed: "normal", window: "auto", workspace: "auto", popup: "grow", blink: "smooth", trail: "short", glide: "on" }, stretch: { enabled: false, width: 1440, height: 1080 },
                         layouts: "", screenMode: "extend", screens: 1, appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, usb: { auto: false, dir: "system", helper: false, drives: [] }, phone: { auto: true, mounted: false, tool: true, dir: "/home/Phone", list: [] }, netMerge: { installed: false, running: false, autostart: false, version: "", latest: "", update: false }, wifiRadio: true, airplane: false, vpns: [], power: { screen: 0, lock: 0, sleep: 0 }, clipboard: { on: true, count: 0 }, bt: { present: false, powered: false, discoverable: false, name: "", devices: [] }, notify: { dnd: false, seconds: 10, position: "top-right", sound: false, muted: [], apps: [] }, sound: { outputs: [], inputs: [], cards: [], apps: [], defaultOutput: "", defaultInput: "", boost: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
     signal appearanceChanged(var cfg)              // fonts, colours or glass changed: shell.qml applies them to the bar and the panels at once
@@ -91,7 +91,7 @@ PanelWindow {
         { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard" },
         { name: "Widgets",  icon: "\uf009", desc: "Desktop and top bar" },
         { name: "Privacy",  icon: "\uf124", desc: "Clipboard, camera and location" },
-        { name: "Apps",     icon: "\uf00a", desc: "Default apps" },
+        { name: "Apps",     icon: "\uf00a", desc: "Default apps, Android apps and file types" },
         { name: "Shortcuts", icon: "\uf11c", desc: "Keyboard shortcuts" },
         { name: "System",   icon: "\uf013", desc: "Power, sleep, battery and cleanup" },
         { name: "Devices",  icon: "\uf287", desc: "Bluetooth, phone and USB drives" },
@@ -123,7 +123,8 @@ PanelWindow {
         if (page === 1) loadCursors()
         if (page === 2) loadWifi(wifiList.length === 0)
         if (page === 6) loadCamera()
-        if (page === 7 && appRoles.length === 0) loadApps()
+        if (page === 7) loadApps()
+        if (page === 7) loadAndroid()
         if (page === 8) loadBinds()
     }
     // every page slides in a little and fades in
@@ -242,6 +243,7 @@ PanelWindow {
                 m[slowProc.card] = (r && r.msg) ? r.msg : ""
                 app.slowMsgs = m
                 app.lastState = ""; app.refresh()
+                if (slowProc.card === "android") app.loadAndroid()
                 app.nextSlow()
             }
         }
@@ -268,16 +270,17 @@ PanelWindow {
     }
     function picked(value) {
         if (pickKind === "backup") { slow(["backup", "import", value], "import"); return }
+        if (pickKind === "android") { slow(["android", "add", value], "add"); return }
         if (pickKind === "vpn") { slow(["vpn", "import", value], "import"); return }
         if (pickKind.indexOf("profile:") === 0) { act(["sound", "profile", pickKind.substring(8), value]); return }
         if (pickKind.indexOf("disp:") === 0) { displayPicked(pickKind.substring(5), value); return }
         if (pickKind === "layout") { act(["layout", "add", value]); return }
-        if (pickKind.indexOf("role:") === 0) { act(["apps", "set", pickKind.substring(5), value]); reloadApps.restart(); return }
-        if (pickKind.indexOf("mime:") === 0) { act(["mime", "set", pickKind.substring(5), value]); mimeChanged(); return }
+        if (pickKind.indexOf("role:") === 0) { callApi(["apps", "set", pickKind.substring(5), value], t => app.takeApps(t)); return }
+        if (pickKind.indexOf("mime:") === 0) { callApi(["mime", "set", pickKind.substring(5), value], t => app.takeApps(t)); return }
+        if (pickKind === "use") { callApi(["apps", "use", value], t => app.takeApps(t)); return }
         act(["appearance", "set", pickKind === "terminal" ? "term_font" : "font", value])
         fontMsg = "Font changed to " + value + "."
     }
-    Timer { id: reloadApps; interval: 900; onTriggered: app.loadApps() }
     function loadCursors() { callApi(["appearance", "cursors"], t => { app.cursors = parse(t, []) }) }
     function parse(text, fallback) { try { return JSON.parse(text) } catch (e) { return fallback } }
 
@@ -333,27 +336,49 @@ PanelWindow {
             }
         }
     }
-    function loadApps() { callApi(["apps", "list"], t => { app.appRoles = parse(t, []) }) }
+    // Default apps (scripts/default-apps.py). Every change answers with the new list, read back from what was really saved: never a guess.
+    property var appList: []                       // all installed apps: { file, name, icon, hidden }
+    property string appsMsg: ""
+    property string openRole: ""                   // the role whose file types are shown
+    property var roleTypes: []
+    function takeApps(t) {
+        const o = parse(t, null)
+        if (!o) return
+        if (o.error) { appsMsg = o.error; return }
+        appsMsg = o.msg || ""
+        appRoles = o.roles; appList = o.apps
+        if (openRole !== "") showTypes(openRole)
+        mimeChanged()
+    }
+    function loadApps() { callApi(["apps", "list"], t => takeApps(t)) }
+    function showTypes(id) { openRole = id; callApi(["apps", "types", id], t => { if (app.openRole === id) app.roleTypes = parse(t, []) }) }
+    // the fitting apps first, then all others; also a program that is in no list can be typed in
+    function chooseApp(kind, title, rec, now) {
+        pickKind = kind
+        const best = rec.map(f => app.appList.find(a => a.file === f)).filter(a => a)
+        const rest = appList.filter(a => !a.hidden && rec.indexOf(a.file) < 0)
+        const item = (a, sec) => ({ label: a.name, value: a.file, icon: a.icon, section: sec, now: a.file === now })
+        picker.open(title, best.map(a => item(a, "Recommended")).concat(rest.map(a => item(a, "All apps"))),
+                    { commands: true, hint: "Not in the list? Type a command or the path of a program." })
+    }
+    property var android: ({ ready: false, apps: [] })                // Android apps (scripts/android.sh)
+    function loadAndroid() { callApi(["android", "state"], t => { app.android = parse(t, app.android) }) }
+    function addAndroid() {
+        callApi(["android", "files"], t => {
+            const files = app.parse(t, [])
+            if (files.length === 0) { const m = Object.assign({}, app.slowMsgs); m.android = "No .apk file found in Downloads, Documents, your home folder or on a USB drive."; app.slowMsgs = m; return }
+            app.pickKind = "android"
+            picker.open("Add an Android app", files.map(f => ({ label: f.replace(Quickshell.env("HOME"), "~"), value: f })), { hint: "" })
+        })
+    }
     // File types: the search asks the backend (by extension or by name: docx, pdf, image/png); the results are listed below the box
     property var mimeResults: []
     function searchMimes(text) {
         if (text.trim() === "") { mimeResults = []; return }
         callApi(["mime", "find", text.trim()], t => { app.mimeResults = parse(t, []) })
     }
-    function appItems(cands) {                      // the apps that say they can open it first, then every other app
-        return cands.map(c => ({ label: c.name + (c.other ? "   (other app)" : ""), value: c.file }))
-    }
-    function pickApp(role) {
-        pickKind = "role:" + role.id
-        picker.open("Default for: " + role.label, appItems(role.candidates),
-                    { hint: "" })
-    }
-    function pickMime(mime) {
-        pickKind = "mime:" + mime
-        callApi(["mime", "candidates", mime], t => {
-            picker.open("Default for: " + mime, appItems(parse(t, [])),
-                        { hint: "" })
-        })
+    function pickMime(row) {
+        callApi(["mime", "candidates", row.mime], t => chooseApp("mime:" + row.mime, row.ext !== "" ? row.ext : row.desc, parse(t, []), row.file))
     }
     function loadBinds() {
         callApi(["binds", "list"], t => { app.binds = parse(t, []) })
@@ -751,7 +776,10 @@ PanelWindow {
                                 { key: "speed", title: "Speed", options: [ ["Slow", "slow"], ["Normal", "normal"], ["Fast", "fast"] ] },
                                 { key: "window", title: "Windows", options: [ ["Auto", "auto"], ["Pop", "pop"], ["Zoom", "zoom"], ["Slide", "slide"], ["Rise", "rise"], ["Drop", "drop"], ["Gnome", "gnome"], ["Fade", "fade"] ] },
                                 { key: "workspace", title: "Workspaces", options: [ ["Auto", "auto"], ["Slide", "slide"], ["Vertical", "vertical"], ["Fade", "fade"], ["Slide + fade", "slidefade"], ["Vertical + fade", "vertfade"] ] },
-                                { key: "popup", title: "Popups and panels", options: [ ["Grow", "grow"], ["Zoom", "zoom"], ["Slide", "slide"], ["Fade", "fade"], ["None", "none"] ] }
+                                { key: "popup", title: "Popups and panels", options: [ ["Grow", "grow"], ["Zoom", "zoom"], ["Slide", "slide"], ["Fade", "fade"], ["None", "none"] ] },
+                                { key: "blink", title: "Terminal cursor", options: [ ["Still", "off"], ["Blink", "blink"], ["Smooth blink", "smooth"] ] },
+                                { key: "trail", title: "Terminal cursor trail", options: [ ["Off", "off"], ["Short", "short"], ["Long", "long"] ] },
+                                { key: "glide", title: "Terminal scrolling", options: [ ["Plain", "off"], ["Gliding", "on"] ] }
                             ]
                             delegate: UiRow {
                                 id: animRow
@@ -1274,12 +1302,79 @@ PanelWindow {
                         }
                         Repeater {
                             model: app.appRoles
-                            delegate: UiRow {
+                            delegate: ColumnLayout {
                                 id: role
                                 required property var modelData
-                                theme: app.theme; title: role.modelData.label; subtitle: role.modelData.current
-                                UiButton { theme: app.theme; text: "Change"; onClicked: app.pickApp(role.modelData) }
+                                required property int index
+                                readonly property bool open: app.openRole === modelData.id
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Text {
+                                    visible: role.index === 0 || app.appRoles[role.index - 1].group !== role.modelData.group
+                                    Layout.topMargin: role.index === 0 ? 0 : 10
+                                    text: role.modelData.group; color: app.theme.icon
+                                    font.family: app.theme.font; font.pixelSize: app.theme.size - 1; font.bold: true
+                                }
+                                UiRow {
+                                    theme: app.theme; title: role.modelData.label
+                                    subtitle: role.modelData.also !== "" ? "Some types: " + role.modelData.also : role.modelData.types
+                                    AppChoice { theme: app.theme; name: role.modelData.current; icon: role.modelData.icon
+                                                onClicked: app.chooseApp("role:" + role.modelData.id, role.modelData.label, role.modelData.rec, role.modelData.file) }
+                                    UiButton { theme: app.theme; text: "Types"; kind: role.open ? "primary" : "secondary"
+                                               opacity: role.modelData.types !== "" ? 1 : 0; enabled: opacity > 0
+                                               onClicked: { if (role.open) app.openRole = ""; else { app.roleTypes = []; app.showTypes(role.modelData.id) } } }
+                                }
+                                Repeater {                                  // the types of this role, each can have its own app
+                                    model: role.open ? app.roleTypes : []
+                                    delegate: UiRow {
+                                        id: typeRow
+                                        required property var modelData
+                                        Layout.leftMargin: 18
+                                        theme: app.theme; title: typeRow.modelData.ext; subtitle: typeRow.modelData.desc
+                                        AppChoice { theme: app.theme; name: typeRow.modelData.current; icon: typeRow.modelData.icon; onClicked: app.pickMime(typeRow.modelData) }
+                                    }
+                                }
                             }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            UiButton { theme: app.theme; text: "Use one app for everything it opens..."
+                                       onClicked: { app.pickKind = "use"; picker.open("Use for everything it opens", app.appList.filter(a => !a.hidden).map(a => ({ label: a.name, value: a.file, icon: a.icon })), { hint: "" }) } }
+                            UiButton { theme: app.theme; icon: "\uf0e2"; text: "Recommended apps"; onClicked: app.callApi(["apps", "reset"], t => { app.takeApps(t); app.appsMsg = "Back to the recommended apps." }) }
+                        }
+                        Text {
+                            visible: text !== ""
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: app.appsMsg; color: app.theme.icon
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
+                        }
+                    }
+
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf17b"; title: "Android apps"
+                        subtitle: "Experimental: simple apps work best"
+                        Repeater {
+                            model: app.android.apps
+                            delegate: UiRow {
+                                id: droid
+                                required property var modelData
+                                theme: app.theme; title: droid.modelData.name; subtitle: droid.modelData.pkg
+                                RowLayout {
+                                    spacing: 8
+                                    UiButton { theme: app.theme; visible: app.android.ready; text: "Open"
+                                               onClicked: Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/android.sh", "run", droid.modelData.pkg]) }
+                                    UiButton { theme: app.theme; text: "Remove"; onClicked: app.slow(["android", "remove", droid.modelData.pkg], "remove") }
+                                }
+                            }
+                        }
+                        UiButton { theme: app.theme; visible: !app.android.ready; icon: "\uf019"; text: "Set up"; onClicked: app.act(["android", "setup"]) }
+                        UiButton { theme: app.theme; visible: app.android.ready; icon: "\uf067"; text: "Add an .apk file..."; onClicked: app.addAndroid() }
+                        Text {
+                            visible: text !== ""
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: app.slowMsgs.android || ""; color: app.theme.icon
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
                         }
                     }
 
@@ -1292,15 +1387,14 @@ PanelWindow {
                             onTextChanged: mimeDebounce.restart()
                         }
                         Timer { id: mimeDebounce; interval: 300; onTriggered: app.searchMimes(mimeFilter.text) }
-                        Timer { id: mimeRefresh; interval: 900; onTriggered: app.searchMimes(mimeFilter.text) }
-                        Connections { target: app; function onMimeChanged() { mimeRefresh.restart() } }
+                        Connections { target: app; function onMimeChanged() { app.searchMimes(mimeFilter.text) } }
                         Repeater {
                             model: app.mimeResults
                             delegate: UiRow {
                                 id: mrow
                                 required property var modelData
-                                theme: app.theme; title: mrow.modelData.mime; subtitle: mrow.modelData.current !== "" ? mrow.modelData.current : "not set"
-                                UiButton { theme: app.theme; text: "Change"; onClicked: app.pickMime(mrow.modelData.mime) }
+                                theme: app.theme; title: mrow.modelData.ext !== "" ? mrow.modelData.ext : mrow.modelData.mime; subtitle: mrow.modelData.desc
+                                AppChoice { theme: app.theme; name: mrow.modelData.current; icon: mrow.modelData.icon; onClicked: app.pickMime(mrow.modelData) }
                             }
                         }
                         Text {

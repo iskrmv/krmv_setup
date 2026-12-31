@@ -27,19 +27,15 @@ image = [ { run = 'swayimg %s',                     desc = "Image viewer",      
 pdf   = [ { run = 'zathura %s',                     desc = "zathura",               orphan = true, for = "unix" } ]
 
 [open]
+# Every file goes to the app chosen in Settings > Apps, whatever its type (folders keep yazi's own rule). The rest is in the menu (O).
 prepend_rules = [
-	{ mime = "text/*",                    use = [ "xdg", "nvim", "open" ] },
-	{ mime = "application/json",          use = [ "xdg", "nvim", "open" ] },
-	{ mime = "application/x-shellscript", use = [ "xdg", "nvim", "open" ] },
-	{ mime = "application/toml",          use = [ "xdg", "nvim", "open" ] },
-	{ mime = "application/xml",           use = [ "xdg", "nvim", "open" ] },
-	{ mime = "inode/x-empty",             use = [ "xdg", "nvim", "open" ] },
-	{ mime = "video/*",                   use = [ "xdg", "mpv", "open" ] },
-	{ mime = "audio/*",                   use = [ "xdg", "mpv", "open" ] },
-	{ mime = "image/*",                   use = [ "xdg", "image", "open" ] },
-	{ mime = "application/pdf",           use = [ "xdg", "pdf", "open" ] },
-	{ mime = "application/vnd.*",         use = [ "xdg", "open" ] },            # Word, Excel, PowerPoint, OpenDocument ...
-	{ mime = "application/msword",        use = [ "xdg", "open" ] },
+	{ mime = "text/*",          use = [ "xdg", "nvim", "reveal" ] },
+	{ mime = "video/*",         use = [ "xdg", "mpv", "reveal" ] },
+	{ mime = "audio/*",         use = [ "xdg", "mpv", "reveal" ] },
+	{ mime = "image/*",         use = [ "xdg", "image", "reveal" ] },
+	{ mime = "application/pdf", use = [ "xdg", "pdf", "reveal" ] },
+	{ mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", use = [ "xdg", "extract", "reveal" ] },
+	{ url = "*",                use = [ "xdg", "nvim", "reveal" ] },
 ]
 
 # ---- Phone (MTP) folder: ~/Phone is a slow connection that answers ONE request at a time. Left alone, yazi reads every file it

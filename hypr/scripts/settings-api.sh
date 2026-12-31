@@ -48,9 +48,10 @@ state() {
   if want 1; then                                                      # ---- Appearance
     appearance="$(sh "$S/appearance.sh" get 2>/dev/null)"; [ -n "$appearance" ] || appearance='{"font":"JetBrainsMono Nerd Font","termFont":"JetBrainsMono Nerd Font","cursor":"default","cursorSize":24}'
     add "$(jq -n -c --argjson a "$appearance" '{appearance: $a}')"
-    an_preset=; an_speed=; an_window=; an_workspace=; an_popup=; loadconf "$STATE/animations.conf" an_
+    an_preset=; an_speed=; an_window=; an_workspace=; an_popup=; an_blink=; an_trail=; an_glide=; loadconf "$STATE/animations.conf" an_
     add "$(jq -n -c --arg p "${an_preset:-sharp}" --arg s "${an_speed:-normal}" --arg w "${an_window:-auto}" --arg ws "${an_workspace:-auto}" --arg pop "${an_popup:-grow}" \
-      '{animations: {preset: $p, speed: $s, window: $w, workspace: $ws, popup: $pop}}')"
+      --arg bl "${an_blink:-smooth}" --arg tr "${an_trail:-short}" --arg gl "${an_glide:-on}" \
+      '{animations: {preset: $p, speed: $s, window: $w, workspace: $ws, popup: $pop, blink: $bl, trail: $tr, glide: $gl}}')"
   fi
 
   if want 2; then                                                      # ---- Network
@@ -155,18 +156,23 @@ case "${1:-state}" in
     touch "$STATE/input.conf"
     if grep -q "^$key=" "$STATE/input.conf"; then sed -i "s|^$key=.*|$key=$val|" "$STATE/input.conf"; else echo "$key=$val" >> "$STATE/input.conf"; fi
     hyprctl eval "hl.config({ input = { $lua } })" >/dev/null 2>&1 ;;
-  animations)    # animations preset|speed|window|workspace|popup <value>   (saved, then the config is reloaded)
+  animations)    # animations preset|speed|window|workspace|popup|blink|trail|glide <value>   (saved, then the config is reloaded)
     case "$2:$3" in
       preset:off|preset:snappy|preset:sharp|preset:classic|preset:calm|preset:smooth|preset:fluid|preset:spring|preset:playful) ;;
       speed:slow|speed:normal|speed:fast) ;;
       popup:grow|popup:zoom|popup:slide|popup:fade|popup:none) ;;
+      blink:off|blink:blink|blink:smooth|trail:off|trail:short|trail:long|glide:on|glide:off) ;;
       window:auto|window:pop|window:zoom|window:slide|window:rise|window:drop|window:gnome|window:fade) ;;
       workspace:auto|workspace:slide|workspace:vertical|workspace:fade|workspace:slidefade|workspace:vertfade) ;;
       *) exit 1 ;;
     esac
     touch "$STATE/animations.conf"
     if grep -q "^$2=" "$STATE/animations.conf"; then sed -i "s|^$2=.*|$2=$3|" "$STATE/animations.conf"; else echo "$2=$3" >> "$STATE/animations.conf"; fi
-    [ "$2" = popup ] && exit 0                # only the shell's own popups: nothing to tell Hyprland
+    case "$2" in
+      popup) exit 0 ;;                                                 # only the shell's own popups: nothing to tell Hyprland
+      blink|trail|glide) sh "$S/appearance.sh" term_motion; exit 0 ;;  # only the terminal
+      preset) sh "$S/appearance.sh" term_motion ;;
+    esac
     hyprctl reload >/dev/null 2>&1
     # a reload resets live-only settings: bring the game mouse profile back
     sh "$S/mouse.sh" restore >/dev/null 2>&1 & ;;
@@ -243,8 +249,9 @@ case "${1:-state}" in
     shift; sh "$S/netmerge.sh" "$@" ;;
   display)       sh "$S/display.sh" "$2" "$3" "$4" ;;                    # json | apply <lines> | keep | revert | reset | forget <screen> <mode>
   geo)           sh "$S/settings.sh" geo-set "$2" "$3" ;;
-  apps)          case "$2" in list) sh "$S/settings.sh" apps-json ;; set) sh "$S/settings.sh" app-set "$3" "$4" ;; esac ;;
-  mime)          case "$2" in list) sh "$S/settings.sh" mimes-json ;; find) sh "$S/settings.sh" mime-find "$3" ;; candidates) sh "$S/settings.sh" mime-candidates "$3" ;; set) sh "$S/settings.sh" mime-set "$3" "$4" ;; esac ;;
+  apps)          case "$2" in list) sh "$S/settings.sh" apps-json ;; set) sh "$S/settings.sh" app-set "$3" "$4" ;; types) sh "$S/settings.sh" role-types "$3" ;;
+                   use) sh "$S/settings.sh" use-app "$3" ;; reset) sh "$S/settings.sh" apps-reset ;; esac ;;
+  mime)          case "$2" in find) sh "$S/settings.sh" mime-find "$3" ;; candidates) sh "$S/settings.sh" mime-candidates "$3" ;; set) sh "$S/settings.sh" mime-set "$3" "$4" ;; esac ;;
   binds)         case "$2" in list) sh "$S/settings.sh" binds-json ;; fixed) sh "$S/settings.sh" binds-fixed ;; set) sh "$S/settings.sh" bind-set "$3" "$4" ;; reset) sh "$S/settings.sh" binds-reset ;; esac ;;
   camera)        # camera state | block | unblock | portal <app> yes|no
     case "$2" in
@@ -271,6 +278,9 @@ case "${1:-state}" in
   power)         shift; sh "$S/power.sh" "$@" ;;                         # set screen|lock|sleep <seconds>
   airplane)      sh "$S/wifi.sh" airplane "$2" ;;                         # on | off
   backup)        shift; sh "$S/backup.sh" "$@" ;;                         # export | files | import <file>
+  android)       # android state | files | add <file> | remove <package> | setup   (see scripts/android.sh)
+    if [ "$2" = setup ]; then setsid sh "$S/run-in-terminal.sh" sh "$S/android.sh" setup >/dev/null 2>&1 &
+    else shift; sh "$S/android.sh" "$@"; fi ;;
   vpn)           shift; sh "$S/vpn.sh" "$@" ;;                            # list | up|down|delete <uuid> | files | import <file>
   bt)            shift; sh "$S/bt.sh" "$@" ;;                             # see scripts/bt.sh
   clipboard)     sh "$S/clipboard.sh" "$2" >/dev/null 2>&1 ;;             # on | off | clear

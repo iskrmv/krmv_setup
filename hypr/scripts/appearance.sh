@@ -4,6 +4,7 @@
 #   appearance.sh cursors                   the installed cursor themes (JSON list)
 #   appearance.sh fonts desktop|terminal    the installed font families (JSON list; the Settings window shows them in its own picker)
 #   appearance.sh set <key> <value>         key: font | term_font | cursor | cursor_size | palette | accent | transparency | glass | blur
+#   appearance.sh term_motion               the terminal's cursor and scrolling, from animations.conf (Settings > Appearance > Animations)
 #   appearance.sh apply                     write the saved choices into every place that needs them (install.sh and login run this)
 #   appearance.sh reset [fonts|colors]      back to the defaults (only the fonts, only the colours and glass, or everything)
 # Colours and glass (Quickshell: bar, panels, popups, Settings, notifications):
@@ -65,6 +66,21 @@ apply_term_font() {
   return 0
 }
 
+apply_term_motion() {        # the cursor blinks softly and glides to where it jumps; a touchpad scroll runs out slowly. All off with the preset "off".
+  k="$HYPR/theme/kitty/kitty.conf"; [ -f "$k" ] || return 0
+  aget() { v="$(sed -n "s/^$1=//p" "$STATE/animations.conf" 2>/dev/null | head -n1)"; echo "${v:-$2}"; }
+  blink="$(aget blink smooth)"; trail="$(aget trail short)"; glide="$(aget glide on)"
+  [ "$(aget preset sharp)" = off ] && { blink=off; trail=off; glide=off; }
+  case "$blink" in off) blink=0 ;; blink) blink=0.6 ;; *) blink="0.6 ease-in-out" ;; esac
+  case "$trail" in off) trail=0; decay="0.06 0.18" ;; long) trail=1; decay="0.1 0.4" ;; *) trail=1; decay="0.06 0.18" ;; esac
+  case "$glide" in off) glide=0 ;; *) glide=0.96 ;; esac
+  for kv in "cursor_blink_interval $blink" "cursor_trail $trail" "cursor_trail_decay $decay" "momentum_scroll $glide"; do
+    sed -i -E "s|^(${kv%% *} +).*|\\1${kv#* }|" "$k"
+  done
+  pkill -USR1 -x kitty 2>/dev/null
+  return 0
+}
+
 set_ini() {          # set_ini <file> <key> <value>: change the line, or add it under [Settings]
   [ -f "$1" ] || return 0
   if grep -q "^$2=" "$1"; then sed -i --follow-symlinks "s|^$2=.*|$2=$3|" "$1"
@@ -95,6 +111,7 @@ apply_blur() {       # apply_blur on|off: the rule is made in conf/rules.lua (a 
 apply_all() {
   apply_desktop_font "$(cget font "$DEF_FONT")"
   apply_term_font "$(cget term_font "$DEF_FONT")"
+  apply_term_motion
   apply_colors
   apply_cursor "$(cget cursor default)" "$(cget cursor_size 24)"
   apply_blur "$(cget blur on)"
@@ -148,6 +165,7 @@ set_value() {        # set_value <key> <value>  -> checks it, saves it, applies 
 }
 
 case "${1:-get}" in
+  term_motion) apply_term_motion ;;
   get)     jq -n -c --arg f "$(cget font "$DEF_FONT")" --arg t "$(cget term_font "$DEF_FONT")" \
              --arg c "$(cget cursor default)" --arg s "$(cget cursor_size 24)" \
              --arg pa "$(cget palette tokyo-night)" --arg ac "$(cget accent "")" --arg tr "$(cget transparency on)" \
