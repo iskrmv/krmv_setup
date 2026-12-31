@@ -2,6 +2,7 @@
 terminal	SUPER + Return	Terminal	sh ~/.config/hypr/scripts/open-default.sh terminal
 dropterm	SUPER + grave	Drop-down terminal	sh ~/.config/hypr/scripts/dropterm.sh
 launcher	ALT + space	App launcher	sh ~/.config/hypr/scripts/launcher.sh
+overview	SUPER + Tab	All workspaces	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call overview toggle
 files	SUPER + E	File manager	sh ~/.config/hypr/scripts/open-default.sh files
 browser	SUPER + B	Web browser	sh ~/.config/hypr/scripts/open-default.sh browser
 settings	SUPER + I	Settings	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call settings toggle
@@ -17,8 +18,10 @@ shot-region	SUPER + SHIFT + S	Screenshot: area	sh ~/.config/hypr/scripts/screens
 shot-monitor	Print	Screenshot: this screen	sh ~/.config/hypr/scripts/screenshot.sh monitor
 shot-all	CTRL + Print	Screenshot: all screens	sh ~/.config/hypr/scripts/screenshot.sh all
 shot-window	CTRL + SHIFT + Print	Screenshot: this window	sh ~/.config/hypr/scripts/screenshot.sh window
+shot-edit	SUPER + CTRL + S	Screenshot: area, then draw on it	sh ~/.config/hypr/scripts/screenshot.sh edit
 shot-text	SUPER + SHIFT + C	Copy text from the screen	sh ~/.config/hypr/scripts/screenshot.sh text
 record	SUPER + SHIFT + R	Record the screen (again: stop)	sh ~/.config/hypr/scripts/record.sh toggle
+phone	SUPER + SHIFT + F	Send files to a phone	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call phone toggle
 game	SUPER + SHIFT + G	Game mode	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call game toggle
 wallpaper	SUPER + W	Next wallpaper	sh ~/.config/hypr/scripts/wallpaper.sh next
 widgets	SUPER + SHIFT + W	Move the desktop widgets	qs -p ~/.config/hypr/theme/quickshell/shell.qml ipc call widgets move

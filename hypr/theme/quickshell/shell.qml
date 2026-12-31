@@ -36,7 +36,7 @@ ShellRoot {
             popups: root.anims.popup || "grow",                        // how panels and popups appear (Reveal.qml)
             pace: ({ slow: 1.6, fast: 0.65 })[root.anims.speed] || 1,
             naturalScroll: false,   // keep false: Hyprland already handles scroll direction (the sliders detect a trackpad themselves)
-            trayHide: ["nm-applet", "networkmanager", "nm-tray", "blueman"]  // tray apps to hide (matched against id or title)
+            trayHide: ["nm-applet", "networkmanager", "nm-tray", "blueman", "omen-control"]  // tray apps to hide (matched against id or title)
         })
     }
     function applyConfig(c) {               // c = what appearance.sh get prints
@@ -530,6 +530,10 @@ ShellRoot {
         const s = Quickshell.env("HOME") + "/.config/hypr/scripts/"
         Quickshell.execDetached(["sh", s + "run-in-terminal.sh", "sh", s + "updates.sh", "install"])
     }
+    function undoUpdate() {
+        const s = Quickshell.env("HOME") + "/.config/hypr/scripts/"
+        Quickshell.execDetached(["sh", s + "run-in-terminal.sh", "sh", s + "updates.sh", "undo"])
+    }
     IpcHandler {
         target: "updates"
         function refresh(): void { updProc.running = true }
@@ -862,6 +866,12 @@ ShellRoot {
         MediaOutputWidget { id: mediaCard; theme: root.theme }
     }
     Switcher { theme: root.theme }
+    Overview { theme: root.theme }                          // SUPER + Tab: all workspaces at once
+    PhoneShare { theme: root.theme }                        // SUPER + SHIFT + F: files to and from a phone over Wi-Fi
+    Welcome { theme: root.theme; app: settingsApp; ethernet: root.ethUp }        // only at the first login
+    Fans { id: fans; theme: root.theme; looking: root.activePopup === "fans" }   // HP OMEN / Victus: needs the Omen Control app
+    Component { id: cpuProcs; Procs { theme: root.theme; kind: "cpu" } }         // the heaviest programs, in the CPU and RAM popups
+    Component { id: memProcs; Procs { theme: root.theme; kind: "mem" } }
 
     // The Settings app (SUPER + I): sidebar with pages, backend is scripts/settings-api.sh
     property bool settingsOpen: false
@@ -884,6 +894,7 @@ ShellRoot {
         updateCount: root.updateCount
         onShowUpdatesPicked: on => root.setShowUpdates(on)
         onUpdateRequested: { root.settingsOpen = false; root.installUpdates() }
+        onUndoUpdateRequested: { root.settingsOpen = false; root.undoUpdate() }
         widgets: root.widgetList
         widgetOpts: root.widgetOpts
         onOptionChanged: (key, value) => root.setWidgetOption(key, value)
@@ -1173,7 +1184,7 @@ ShellRoot {
                     function fit() {
                         const w = c => c.implicitWidth + spacing
                         const net = root.widgetEnabled.netspeedbar === true ? w(netChip) : 0
-                        const sys = w(cpuChip) + w(memChip) + w(diskChip)
+                        const sys = w(cpuChip) + w(memChip) + w(diskChip) + (fans.installed ? w(fanChip) : 0)
                         const rest = implicitWidth - (netChip.visible ? w(netChip) : 0) - (cpuChip.visible ? sys : 0)
                         const room = bar.width / 2 - barClock.width / 2 - 36
                         roomNet = rest + sys + net <= room
@@ -1245,9 +1256,20 @@ ShellRoot {
                         tip: root.netSpeedTip
                     }
 
-                    Chip { id: cpuChip; visible: rightRow.roomSys; theme: root.theme; icon: "\uf2db"; tip: root.cpuTip; popupId: "cpu"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "cpu"; onHoveredChanged: root.cpuHover = hovered }
-                    Chip { id: memChip; visible: rightRow.roomSys; theme: root.theme; ramIcon: true;  tip: root.memTip; popupId: "mem"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "mem"; onHoveredChanged: root.memHover = hovered }
+                    Chip { id: cpuChip; visible: rightRow.roomSys; theme: root.theme; icon: "\uf2db"; tip: root.cpuTip; footer: cpuProcs; popupId: "cpu"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "cpu"; onEngagedChanged: root.cpuHover = engaged }
+                    Chip { id: memChip; visible: rightRow.roomSys; theme: root.theme; ramIcon: true;  tip: root.memTip; footer: memProcs; popupId: "mem"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "mem"; onEngagedChanged: root.memHover = engaged }
                     Chip { id: diskChip; visible: rightRow.roomSys; theme: root.theme; icon: "\uf0a0"; tip: root.diskTip; popupId: "disk"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "disk"; onHoveredChanged: root.diskHover = hovered }
+                    Chip {
+                        id: fanChip
+                        theme: root.theme
+                        visible: fans.installed && rightRow.roomSys
+                        icon: "\udb80\ude10"
+                        iconColor: fans.ok ? (fans.st.boost ? root.theme.red : root.theme.icon) : root.theme.muted
+                        tip: fans.tip
+                        footer: fans.controls
+                        popupId: "fans"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "fans"
+                        onClicked: fans.openApp()
+                    }
 
                     Chip {
                         theme: root.theme

@@ -1,5 +1,5 @@
 // WifiQr.qml - a QR code of a saved Wi-Fi network: point the phone's camera at it and it is connected.
-//   show(ssid)  asks scripts/wifi.sh (the password comes from NetworkManager and is not written to a file)
+//   show(ssid)  ("--hotspot" = our own hotspot) asks scripts/wifi.sh (the password comes from NetworkManager and is not written to a file)
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -21,29 +21,14 @@ ColumnLayout {
         stdout: StdioCollector { onStreamFinished: if (text.trim() !== "") { try { q.data_ = JSON.parse(text) } catch (e) { console.warn("wifi qr: " + e) } } }
     }
 
-    Rectangle {
+    QrCode {
         visible: q.data_.ok === true
         Layout.alignment: Qt.AlignHCenter
-        implicitWidth: 212; implicitHeight: 212
-        color: "white"
-        Canvas {
-            id: cv
-            anchors.centerIn: parent
-            readonly property int n: q.data_.rows.length
-            readonly property int cell: n > 0 ? Math.floor(212 / (n + 6)) : 1       // at least three empty cells around it: scanners need that
-            width: n * cell; height: n * cell
-            onNChanged: requestPaint()
-            Connections { target: q; function onData_Changed() { cv.requestPaint() } }
-            onPaint: {
-                const c = getContext("2d")
-                c.fillStyle = "white"; c.fillRect(0, 0, width, height)
-                c.fillStyle = "black"
-                for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.data_.rows[y].charAt(x) === "#") c.fillRect(x * cell, y * cell, cell, cell)
-            }
-        }
+        rows: q.data_.rows || []
     }
     Text {
         Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+        visible: q.ssid.charAt(0) !== "-"
         text: q.ssid; color: q.theme.bright; font.bold: true; textFormat: Text.PlainText
         font.family: q.theme.font; font.pixelSize: q.theme.size
     }

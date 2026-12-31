@@ -1,10 +1,11 @@
 #!/bin/sh
 # Screenshots with grim. Every mode saves to ~/Pictures/Screenshots AND copies the image to the clipboard.
-# Usage: screenshot.sh [region|monitor|all|window|text]
+# Usage: screenshot.sh [region|monitor|all|window|edit|text], screenshot.sh open <picture>
 #   region   select an area with the mouse (the screen FREEZES while you select)   (SUPER + SHIFT + S)
 #   monitor  the focused monitor, instantly           (Print)
 #   all      every monitor, instantly                 (CTRL + Print)
 #   window   the focused window, instantly            (CTRL + SHIFT + Print)
+#   edit     select an area and draw on it: arrows, boxes, text, blur   (SUPER + CTRL + S; also the Edit button of the notification)
 #   text     select an area and copy the TEXT in it   (SUPER + SHIFT + C): nothing is saved, scripts/ocr.sh reads it
 #
 # The mouse pointer is never in the picture: it is hidden for the fraction of a second the screen is captured
@@ -14,6 +15,12 @@
 # the screen while you select, and the selection is cut out of the first capture. The selection overlay has no fade
 # (see rules.lua), so it can never tint the picture.
 mode="${1:-region}"
+# the editor (satty): Enter copies, CTRL + S saves next to the original as "...-edited.png", Escape closes
+edit() {
+  command -v satty >/dev/null 2>&1 || { notify-send "Screenshot" "The editor (satty) is not installed. Run the setup installer again."; return 1; }
+  satty --config "$HOME/.config/hypr/theme/satty/config.toml" --filename "$1" --output-filename "${1%.png}-edited.png"
+}
+[ "$mode" = open ] && { [ -f "$2" ] && edit "$2"; exit; }
 dir="$HOME/Pictures/Screenshots"
 mkdir -p "$dir"
 file="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
@@ -36,7 +43,7 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 case "$mode" in
-  region|text)
+  region|text|edit)
     pidof slurp >/dev/null 2>&1 && exit 0
     # 1. grab the whole screen FIRST, with the pointer hidden
     tmp="$(mktemp --suffix=.ppm)"
@@ -95,11 +102,17 @@ case "$mode" in
     grim -g "$geom" "$file" || exit 1
     ;;
   *)
-    echo "Usage: $0 [region|monitor|all|window|text]"; exit 1
+    echo "Usage: $0 [region|monitor|all|window|edit|text] | open <picture>"; exit 1
     ;;
 esac
 
 show_cursor
 [ "$mode" = text ] && { sh "$SCRIPTS/ocr.sh" "$file"; exit 0; }
 wl-copy < "$file"
-notify-send -i "$file" "Screenshot saved" "$file"
+if [ "$mode" = edit ]; then edit "$file"; exit; fi
+# the notification waits for a click on one of its buttons; the screenshot itself is finished
+[ -n "$tmp" ] && rm -f "$tmp"
+case "$(notify-send -i "$file" -A "edit=Edit" -A "folder=Open the folder" "Screenshot saved" "$file" 2>/dev/null)" in
+  edit)   edit "$file" ;;
+  folder) sh "$SCRIPTS/open-default.sh" files "$dir" ;;
+esac

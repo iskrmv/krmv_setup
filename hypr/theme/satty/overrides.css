@@ -1,0 +1,6 @@
+/* The screenshot editor in the colours of the desktop (install.sh links this file to ~/.config/satty) */
+.outer_box, .toolbar { color: #c0caf5; background-color: #1a1b26; }
+.inner_box { background-color: #14151e; }
+.toolbar button, .toolbar menubutton > button { border-radius: 0; color: #c0caf5; }
+.toolbar button:hover { background-color: #2a2c3d; }
+.toolbar button:checked { background-color: #0db9d7; color: #1a1b26; }

@@ -11,6 +11,7 @@ SUPER + left drag      Move window
 SUPER + right drag     Resize window
 SUPER + scroll         Magnifier (middle click: back to normal)
 4-finger swipe L / R   Switch workspace
+4-finger swipe up      All workspaces
 ALT + SHIFT            Switch keyboard layout (English / Russian)
 Volume keys            Volume up / down / mute
 Brightness keys        Brightness up / down

@@ -25,17 +25,18 @@ nvim  = [ { run = 'nvim %s',                        desc = "Neovim (here)",     
 mpv   = [ { run = 'mpv --force-window=yes %s',      desc = "mpv",                   orphan = true, for = "unix" } ]
 image = [ { run = 'swayimg %s',                     desc = "Image viewer",          orphan = true, for = "unix" } ]
 pdf   = [ { run = 'zathura %s',                     desc = "zathura",               orphan = true, for = "unix" } ]
+phone = [ { run = 'python3 "$HOME/.config/hypr/scripts/phone-share.py" add %s', desc = "Send to phone (Wi-Fi)", orphan = true, for = "unix" } ]
 
 [open]
 # Every file goes to the app chosen in Settings > Apps, whatever its type (folders keep yazi's own rule). The rest is in the menu (O).
 prepend_rules = [
-	{ mime = "text/*",          use = [ "xdg", "nvim", "reveal" ] },
-	{ mime = "video/*",         use = [ "xdg", "mpv", "reveal" ] },
-	{ mime = "audio/*",         use = [ "xdg", "mpv", "reveal" ] },
-	{ mime = "image/*",         use = [ "xdg", "image", "reveal" ] },
-	{ mime = "application/pdf", use = [ "xdg", "pdf", "reveal" ] },
-	{ mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", use = [ "xdg", "extract", "reveal" ] },
-	{ url = "*",                use = [ "xdg", "nvim", "reveal" ] },
+	{ mime = "text/*",          use = [ "xdg", "nvim", "phone", "reveal" ] },
+	{ mime = "video/*",         use = [ "xdg", "mpv", "phone", "reveal" ] },
+	{ mime = "audio/*",         use = [ "xdg", "mpv", "phone", "reveal" ] },
+	{ mime = "image/*",         use = [ "xdg", "image", "phone", "reveal" ] },
+	{ mime = "application/pdf", use = [ "xdg", "pdf", "phone", "reveal" ] },
+	{ mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", use = [ "xdg", "extract", "phone", "reveal" ] },
+	{ url = "*",                use = [ "xdg", "nvim", "phone", "reveal" ] },
 ]
 
 # ---- Phone (MTP) folder: ~/Phone is a slow connection that answers ONE request at a time. Left alone, yazi reads every file it

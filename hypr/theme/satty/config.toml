@@ -1,0 +1,27 @@
+# The screenshot editor (SUPER + CTRL + S, or Edit on the notification). Started by scripts/screenshot.sh.
+[general]
+title = "Screenshot"
+fullscreen = false
+resize = { mode = "smart" }
+floating-hack = true
+no-window-decoration = true
+early-exit = ["copy", "save"]
+copy-command = "wl-copy"
+initial-tool = "arrow"
+actions-on-enter = ["save-to-clipboard"]
+actions-on-escape = ["exit"]
+disable-notifications = true
+
+[style]
+color = 1
+size = 5
+round-caps = true
+corner-radius = 0
+
+[font]
+family = "JetBrainsMono Nerd Font"
+style = "Regular"
+fallback = ["Noto Sans"]
+
+[color-palette]
+palette = ["#f7768eff", "#0db9d7ff", "#e0af68ff", "#9ece6aff", "#ad8ee6ff", "#c0caf5ff", "#1a1b26ff"]

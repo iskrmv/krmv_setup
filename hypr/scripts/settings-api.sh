@@ -67,7 +67,8 @@ state() {
     netmerge="$(sh "$S/netmerge.sh" state 2>/dev/null)"; [ -n "$netmerge" ] || netmerge='{"installed":false}'
     airplane=false; [ "$(sh "$S/wifi.sh" airplane state 2>/dev/null)" = on ] && airplane=true
     vpns="$(sh "$S/vpn.sh" list 2>/dev/null)"; [ -n "$vpns" ] || vpns='[]'
-    add "$(jq -n -c --argjson a "$airplane" --argjson v "$vpns" '{airplane: $a, vpns: $v}')"
+    hot="$(sh "$S/hotspot.sh" state 2>/dev/null)"; [ -n "$hot" ] || hot='{"possible":false,"on":false,"name":"","password":""}'
+    add "$(jq -n -c --argjson a "$airplane" --argjson v "$vpns" --argjson h "$hot" '{airplane: $a, vpns: $v, hotspot: $h}')"
     add "$(jq -n -c --argjson wifiRadio "$wifi_radio" --argjson dnsOn "$dns_on" --arg dnsHost "$dns_host" --argjson nm "$netmerge" \
       '{wifiRadio: $wifiRadio, dnsOn: $dnsOn, dnsHost: $dnsHost, netMerge: $nm}')"
   fi
@@ -111,6 +112,10 @@ state() {
     add "$(jq -n -c --argjson classic "$classic" --argjson bwarn "$bwarn" '{polkitClassic: $classic, batteryWarn: $bwarn}')"
     power="$(sh "$S/power.sh" get 2>/dev/null)"; [ -n "$power" ] || power='{"screen":0,"lock":0,"sleep":0}'
     add "$(jq -n -c --argjson p "$power" '{power: $p}')"
+    hud=true; [ "$(sh "$S/game.sh" hud status 2>/dev/null)" = off ] && hud=false
+    charge="$(sh "$S/charge.sh" state 2>/dev/null)"; [ -n "$charge" ] || charge='{"supported":false,"limit":100}'
+    last="$(sh "$S/updates.sh" last 2>/dev/null)"; [ -n "$last" ] || last='{"date":"","count":0}'
+    add "$(jq -n -c --argjson h "$hud" --argjson c "$charge" --argjson l "$last" '{hud: $h, charge: $c, lastUpdate: $l}')"
   fi
 
   if want 10; then                                                     # ---- Devices (phone + USB drives)
@@ -275,6 +280,9 @@ case "${1:-state}" in
     esac ;;
   wifi)          # wifi list [scan] | join <ssid> [password] | down|forget <uuid> | auto <uuid> yes|no | power on|off   (scripts/wifi.sh)
     shift; sh "$S/wifi.sh" "$@" ;;
+  hotspot)       shift; sh "$S/hotspot.sh" "$@" ;;                        # on | off | set <name> <password>
+  hud)           sh "$S/game.sh" hud "$2" ;;                               # on | off   (FPS in games)
+  charge)        sh "$S/charge.sh" set "$2" ;;                             # 60 | 80 | 100
   power)         shift; sh "$S/power.sh" "$@" ;;                         # set screen|lock|sleep <seconds>
   airplane)      sh "$S/wifi.sh" airplane "$2" ;;                         # on | off
   backup)        shift; sh "$S/backup.sh" "$@" ;;                         # export | files | import <file>
@@ -298,6 +306,8 @@ case "${1:-state}" in
       shortcuts)  sh "$S/settings.sh" shortcuts ;;
       wifi-new)   sh "$S/network.sh" connect ;;
       layouts)    sh "$S/layout.sh" ;;
+      welcome)    qs -p "$CFG/theme/quickshell/shell.qml" ipc call welcome open >/dev/null 2>&1 ;;
+      phone-share) qs -p "$CFG/theme/quickshell/shell.qml" ipc call phone open >/dev/null 2>&1 ;;
       phone)      d="$3"; [ -n "$d" ] || d="$(sh "$S/phone-mount.sh" dirnow)"; sh "$S/run-in-terminal.sh" yazi "$d" ;;
       usb)        case "$3" in /home/Usb*|"$HOME"/Usb*) sh "$S/run-in-terminal.sh" yazi "$3" ;; esac ;;
       cleanup)    sh "$S/run-in-terminal.sh" bash -c "sh $S/cleanup.sh; echo; read -r -p 'Press Enter to close ' _" ;;

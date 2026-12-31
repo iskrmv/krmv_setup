@@ -59,6 +59,8 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
     wf-recorder tesseract tesseract-data-eng tesseract-data-rus
     # Wi-Fi QR code; "camera in use" in the bar
     qrencode inotify-tools psmisc
+    # screenshot editor; FPS and temperatures in games; hotspot (NetworkManager starts dnsmasq itself, its service stays off)
+    satty mangohud dnsmasq
     # media keys, camera, XWayland + Qt/GTK Wayland support (root GUI apps like Ventoy and PINCE need XWayland and xhost)
     playerctl snapshot imagemagick python gamescope jmtpfs libmtp alsa-utils geoclue xorg-xwayland xorg-xhost qt5-wayland qt6-wayland
     xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm   # Qt's X11 plugin needs these (PINCE, Ventoy GUI)
@@ -82,6 +84,8 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
   for p in "${PKGS[@]}"; do
     if pacman -Si "$p" >/dev/null 2>&1; then repo+=("$p"); else aur+=("$p"); fi
   done
+  # 32-bit games need their own copy; it is only there when the multilib repository is switched on
+  if pacman -Si lib32-mangohud >/dev/null 2>&1; then repo+=(lib32-mangohud); fi
   say "Installing ${#repo[@]} packages from the official repositories"
   "${PAC[@]}" "${repo[@]}" || warn "Some packages failed to install - continuing"
 
@@ -195,6 +199,27 @@ install_net_merge() {
 }
 if [ -z "${SKIP_PACKAGES:-}" ]; then install_net_merge; fi
 
+# ------------------------------------------------------------------ 1b3. Omen Control (only on HP OMEN and Victus laptops)
+# https://github.com/iskrmv/omen-control - fan speed, temperatures and fan profiles; the bar shows them as a fan icon.
+install_omen_control() {
+  local model tmp url
+  model="$(cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name 2>/dev/null | tr '\n' ' ')"
+  case "$model" in HP*OMEN*|HP*Omen*|HP*[Vv]ictus*|HP*VICTUS*) ;; *) return 0 ;; esac
+  [ "$(uname -m)" = x86_64 ] || return 0
+  # the bar needs 0.6.0 or newer
+  if [ "$(printf '%s\n' 0.6.0 "$(omen-control --version 2>/dev/null | awk '{ print $2 }')" | sort -V | head -n1)" = 0.6.0 ]; then
+    echo "Omen Control is already installed - skipping"; return 0
+  fi
+  say "Installing Omen Control for your $model"
+  url="$(curl -fsSL https://api.github.com/repos/iskrmv/omen-control/releases/latest 2>/dev/null \
+         | jq -r '.assets[]? | select(.name | endswith(".pkg.tar.zst")) | .browser_download_url' 2>/dev/null | head -n1 || true)"
+  tmp="$(mktemp -d)"
+  if [ -n "$url" ] && curl -fsSL "$url" -o "$tmp/omen-control.pkg.tar.zst" && sudo pacman -U --noconfirm "$tmp/omen-control.pkg.tar.zst"; then :
+  else warn "Could not install Omen Control - see https://github.com/iskrmv/omen-control/releases"; fi
+  rm -rf "$tmp"
+}
+if [ -z "${SKIP_PACKAGES:-}" ]; then install_omen_control; fi
+
 # ------------------------------------------------------------------ 1c. Keyboard layouts (English + Russian)
 # Hyprland itself gets its layouts from conf/input.lua. This sets the same for the SDDM login screen and XWayland apps.
 if [ -z "${SKIP_PACKAGES:-}" ]; then
@@ -229,6 +254,9 @@ for item in hyprland.lua hypridle.conf conf theme scripts shell data; do
 done
 [ -d "$BK" ] && echo "Your previous config was saved to $BK"
 
+# the welcome window is for the first login, not for an update of this setup
+if [ -f "$HOME/.local/state/krmv-setup/apps.conf" ]; then : > "$HOME/.local/state/krmv-setup/welcomed"; fi
+
 cp -r "$HERE/hypr/hyprland.lua" "$HERE/hypr/hypridle.conf" "$HERE/hypr/conf" "$HERE/hypr/theme" \
       "$HERE/hypr/scripts" "$HERE/hypr/shell" "$HERE/hypr/data" "$CFG/hypr/"
 mkdir -p "$CFG/hypr/wallpapers" "$CFG/hypr/wallpapers/animated"
@@ -241,6 +269,11 @@ sudo install -Dm755 "$HERE/hypr/scripts/sudogui.sh" /usr/local/bin/sudogui
 sudo install -Dm755 "$HERE/hypr/scripts/krmv-stretch.sh" /usr/local/bin/krmv-stretch   # stretched resolution for games (Steam launch option: krmv-stretch %command%)
 sudo install -Dm755 "$HERE/hypr/scripts/run-cmd.sh" /usr/local/bin/run-cmd      # the rofi launcher runs typed commands through it
 sudo install -Dm755 "$HERE/hypr/scripts/launcher-run.sh" /usr/local/bin/rofi-run   # the launcher's "run" mode (Tab): a command box with no list
+# "Undo the last update" (Settings > System): pacman writes down the installed versions before every update
+sudo install -Dm755 "$HERE/hypr/scripts/restore-point.sh" /usr/local/lib/krmv/restore-point
+sudo install -d -m 755 /etc/pacman.d/hooks /var/lib/krmv-restore
+printf '%s\n' '[Trigger]' 'Operation = Upgrade' 'Type = Package' 'Target = *' '' '[Action]' 'Description = Writing down the installed versions...' \
+  'When = PreTransaction' 'Exec = /usr/local/lib/krmv/restore-point' | sudo tee /etc/pacman.d/hooks/krmv-restore-point.hook >/dev/null
 # "rofi" wrapper: fixes the scroll direction inside rofi for touchpad AND mouse (calls the real /usr/bin/rofi)
 sudo install -Dm755 "$HERE/hypr/scripts/rofi-wrap.sh" /usr/local/bin/rofi
 
@@ -300,6 +333,17 @@ printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Clock' 'Comment=Calenda
   'Keywords=clock;timer;alarm;stopwatch;reminder;calendar;' \
   > "$HOME/.local/share/applications/krmv-clock.desktop"
 
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Send to phone' 'Comment=Send files to a phone and get files from it over Wi-Fi' \
+  "Exec=python3 $CFG/hypr/scripts/phone-share.py add %F" 'Icon=phone' 'Terminal=false' 'Categories=Network;Utility;' \
+  'Keywords=phone;share;send;transfer;qr;android;iphone;airdrop;' \
+  > "$HOME/.local/share/applications/krmv-phone-share.desktop"
+
+# The mouse cursors of this desktop: Glass, Ink and Black (Settings > Appearance). Based on Glide by fr4gout (MIT), see theme/cursors/LICENSE
+mkdir -p "$HOME/.local/share/icons"
+tar -C "$HOME/.local/share/icons" -xJf "$HERE/hypr/theme/cursors/krmv-cursors.tar.xz" || warn "Could not unpack the mouse cursors"
+# FPS and temperatures in games: the file for MangoHud, unless you switched it off
+[ -e "$HOME/.local/state/krmv-setup/hud-off" ] || sh "$CFG/hypr/scripts/game.sh" hud on
+
 # ------------------------------------------------------------------ 3. kitty / rofi / hyprlock / dark mode
 link_cfg() {   # link_cfg <source> <target>: back up a real file, then symlink
   mkdir -p "$(dirname "$2")"
@@ -311,6 +355,7 @@ link_cfg "$CFG/hypr/theme/kitty/kitty.conf"        "$CFG/kitty/kitty.conf"
 link_cfg "$CFG/hypr/theme/rofi/config.rasi"        "$CFG/rofi/config.rasi"
 link_cfg "$CFG/hypr/theme/hyprlock/hyprlock.conf"  "$CFG/hypr/hyprlock.conf"
 link_cfg "$CFG/hypr/theme/fastfetch/config.jsonc"  "$CFG/fastfetch/config.jsonc"
+link_cfg "$CFG/hypr/theme/satty/overrides.css"     "$CFG/satty/overrides.css"
 link_cfg "$CFG/hypr/theme/yazi/yazi.toml"          "$CFG/yazi/yazi.toml"
 link_cfg "$CFG/hypr/theme/yazi/keymap.toml"        "$CFG/yazi/keymap.toml"
 

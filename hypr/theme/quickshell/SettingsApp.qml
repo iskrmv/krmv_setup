@@ -20,6 +20,7 @@ PanelWindow {
     property bool showUpdates: true
     property int updateCount: 0
     signal showUpdatesPicked(bool on)
+    signal undoUpdateRequested()
     signal updateRequested()
     property var widgetOpts: ({})
     signal optionChanged(string key, var value)
@@ -315,6 +316,13 @@ PanelWindow {
                 app.loadWifi(false); app.refresh()
             }
         }
+    }
+    property string hotMsg: ""
+    property bool hotOk: true
+    Process {                                      // a hotspot can take 25 s to start, so it does not use the shared queue
+        id: hotProc
+        stdout: StdioCollector { onStreamFinished: { const r = app.parse(text, { ok: false, msg: "No answer from NetworkManager." }); app.hotOk = r.ok; app.hotMsg = r.msg } }
+        onExited: { app.lastState = ""; app.refresh(); wifiReload.restart() }
     }
     function wifiAct(args) { act(["wifi"].concat(args)); wifiReload.restart() }
     Timer { id: wifiReload; interval: 900; onTriggered: app.loadWifi(false) }
@@ -833,10 +841,31 @@ PanelWindow {
                     UiCard {
                         theme: app.theme
                         icon: "\uf245"; title: "Mouse cursor"
+                        Flow {                                       // the ones that belong to this desktop, with a picture
+                            Layout.fillWidth: true; spacing: 10
+                            Repeater {
+                                model: ["krmv-glass", "krmv-ink", "krmv-black"].map(id => app.cursors.find(c => c.id === id)).filter(c => c)
+                                delegate: Rectangle {
+                                    id: cur
+                                    required property var modelData
+                                    readonly property bool on: app.st.appearance.cursor === modelData.id
+                                    width: 150; height: 96
+                                    color: curArea.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.04)
+                                    border.width: on ? 2 : 1; border.color: on ? app.theme.icon : Qt.rgba(1, 1, 1, 0.12)
+                                    Image { anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 10 }
+                                            source: "file://" + Quickshell.env("HOME") + "/.config/hypr/theme/cursors/" + cur.modelData.id + ".png" }
+                                    Text { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 9 }
+                                           text: cur.modelData.name.replace("krmv ", ""); color: cur.on ? app.theme.icon : app.theme.fg
+                                           font.family: app.theme.font; font.pixelSize: app.theme.size - 1 }
+                                    MouseArea { id: curArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: app.act(["appearance", "set", "cursor", cur.modelData.id]) }
+                                }
+                            }
+                        }
                         Flow {
                             Layout.fillWidth: true; spacing: 8
                             Repeater {
-                                model: app.cursors
+                                model: app.cursors.filter(c => c.id.indexOf("krmv-") !== 0)
                                 delegate: UiButton {
                                     required property var modelData
                                     theme: app.theme; text: modelData.name
@@ -855,7 +884,7 @@ PanelWindow {
                         }
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.Wrap
-                            text: app.cursors.length <= 2 ? "Only the built-in cursor is installed. More: yay -S bibata-cursor-theme-bin (or run the setup installer again). Apps that are already open may keep the old cursor until you restart them."
+                            text: app.cursors.length <= 1 ? "Only the built-in cursor is installed. More: yay -S bibata-cursor-theme-bin (or run the setup installer again). Apps that are already open may keep the old cursor until you restart them."
                                                           : "Open apps change after a restart"
                             color: app.theme.dim
                             font.family: app.theme.font; font.pixelSize: app.theme.size - 3
@@ -899,6 +928,14 @@ PanelWindow {
                             UiButton { theme: app.theme; kind: "ghost"; text: "Save a report"
                                        onClicked: app.callApi(["wifi", "diagnose"], t => app.wifiReport = t.trim()) }
                         }
+                    }
+
+                    HotspotCard {
+                        theme: app.theme
+                        st: app.st.hotspot || ({ possible: false, on: false, name: "", password: "" })
+                        busy: hotProc.running
+                        msg: app.hotMsg; good: app.hotOk
+                        onAsk: args => { app.hotMsg = ""; hotProc.command = ["sh", app.api, "hotspot"].concat(args); hotProc.running = true }
                     }
 
                     VpnCard {
@@ -1533,6 +1570,12 @@ PanelWindow {
                     }
                     UiCard {
                         theme: app.theme
+                        icon: "\uf1d8"; title: "Send files over Wi-Fi"
+                        subtitle: "To and from any phone, without a cable or an app"
+                        UiButton { theme: app.theme; kind: "primary"; icon: "\uf029"; text: "Open"; onClicked: app.act(["open", "phone-share"]) }
+                    }
+                    UiCard {
+                        theme: app.theme
                         icon: "\uf287"; title: "USB drives"
                         subtitle: "Unmount a drive before you pull it out."
                         Text {
@@ -1663,6 +1706,11 @@ PanelWindow {
                             theme: app.theme; title: "No animations, blur or notifications"
                             Toggle { theme: app.theme; on: app.gameMode; onToggled: app.gameModePicked(!app.gameMode) }
                         }
+                        UiRow {
+                            theme: app.theme; title: "Show FPS and temperatures in games"
+                            subtitle: "Vulkan and Windows games, started after you switch this on"
+                            Toggle { theme: app.theme; on: app.st.hud !== false; onToggled: app.act(["hud", app.st.hud !== false ? "off" : "on"]) }
+                        }
                     }
                     UiCard {
                         theme: app.theme
@@ -1710,6 +1758,17 @@ PanelWindow {
                             subtitle: "At 20%, 10% and 5%"
                             Toggle { theme: app.theme; on: app.st.batteryWarn; onToggled: app.act(["battery-warn", "toggle"]) }
                         }
+                        UiRow {
+                            visible: app.st.charge !== undefined
+                            theme: app.theme; title: "Stop charging at"
+                            subtitle: app.st.charge && app.st.charge.supported ? "80% makes the battery last longer over the years" : "Not offered by this laptop's driver. Some have it in the BIOS."
+                            UiSegment {
+                                visible: app.st.charge !== undefined && app.st.charge.supported
+                                theme: app.theme; current: app.st.charge ? app.st.charge.limit : 100
+                                options: [ { label: "60%", value: 60 }, { label: "80%", value: 80 }, { label: "100%", value: 100 } ]
+                                onPicked: v => app.act(["charge", String(v)])
+                            }
+                        }
                         UiButton { theme: app.theme; text: "Show me the three warnings (20%, 10%, 5%)"; onClicked: app.act(["battery-warn", "test"]) }
                     }
                     UiCard {
@@ -1720,6 +1779,13 @@ PanelWindow {
                             Toggle { theme: app.theme; on: app.showUpdates; onToggled: app.showUpdatesPicked(!app.showUpdates) }
                         }
                         UiButton { theme: app.theme; icon: "\uf019"; text: app.updateCount > 0 ? "Install " + app.updateCount + (app.updateCount === 1 ? " update" : " updates") : "Update now"; onClicked: app.updateRequested() }
+                        UiRow {
+                            id: undoRow
+                            readonly property var last: app.st.lastUpdate || ({ date: "", count: 0 })
+                            theme: app.theme; title: "Undo the last update"
+                            subtitle: last.count > 0 ? last.date + ", " + last.count + (last.count === 1 ? " package" : " packages") + ". Your files stay as they are." : "Nothing to undo"
+                            UiButton { theme: app.theme; icon: "\uf0e2"; text: "Undo..."; active: undoRow.last.count > 0; onClicked: app.undoUpdateRequested() }
+                        }
                     }
                     UiCard {
                         theme: app.theme
@@ -1743,6 +1809,7 @@ PanelWindow {
                         subtitle: "Package cache, old logs and leftovers"
                         UiButton { theme: app.theme; icon: "\uf1f8"; text: "Clean up the system"; onClicked: app.act(["open", "cleanup"]) }
                     }
+                    UiButton { theme: app.theme; kind: "ghost"; text: "Show the welcome window again"; onClicked: app.act(["open", "welcome"]) }
                 } }
             }
         }

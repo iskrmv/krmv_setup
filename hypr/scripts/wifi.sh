@@ -11,6 +11,7 @@
 #   wifi.sh power on|off        Wi-Fi radio
 #   wifi.sh radio               prints on / off
 #   wifi.sh qr <ssid>           JSON: {"ok":..,"msg":"..","password":"..","rows":["## #..", ...]} for the QR code of a saved network
+#   wifi.sh qr --hotspot        the same for the hotspot (hotspot.sh)
 #   wifi.sh airplane on|off|state   airplane mode: Wi-Fi, mobile data and Bluetooth off; off again = back to how they were
 #   wifi.sh diagnose            writes wifi-diagnose.txt (Wi-Fi card, driver, what happened before the last freeze)
 #
@@ -28,7 +29,7 @@ nm() { timeout 10 nmcli "$@" 2>/dev/null; }
 # saved Wi-Fi profiles: uuid <TAB> autoconnect <TAB> name   (nmcli writes a colon inside a name as \:)
 saved() {
   nm -t -f UUID,TYPE,AUTOCONNECT,NAME connection show | awk -F: '
-    $2 ~ /wireless|wifi/ { name = $4; for (i = 5; i <= NF; i++) name = name ":" $i; gsub(/\\:/, ":", name); printf "%s\t%s\t%s\n", $1, $3, name }'
+    $2 ~ /wireless|wifi/ { name = $4; for (i = 5; i <= NF; i++) name = name ":" $i; gsub(/\\:/, ":", name); if (name != "krmv-hotspot") printf "%s\t%s\t%s\n", $1, $3, name }'
 }
 uuid_of() { saved | awk -F'\t' -v s="$1" '$3 == s { print $1; exit }'; }
 
@@ -145,8 +146,10 @@ diagnose() {
 qr() {
   fail() { jq -n -c --arg m "$1" '{ok: false, msg: $m, password: "", rows: []}'; exit 0; }
   command -v qrencode >/dev/null 2>&1 || fail "qrencode is not installed"
-  u="$(uuid_of "$1")"; [ -n "$u" ] || fail "This network is not saved."
+  if [ "$1" = --hotspot ]; then u="$(nm -g connection.uuid connection show krmv-hotspot)"; else u="$(uuid_of "$1")"; fi
+  [ -n "$u" ] || fail "This network is not saved."
   get() { timeout 10 nmcli --escape no -s -g "$1" connection show uuid "$u" 2>/dev/null | head -n1; }
+  ssid="$1"; [ "$1" = --hotspot ] && ssid="$(get 802-11-wireless.ssid)"
   mgmt="$(get 802-11-wireless-security.key-mgmt)"; pass=""
   case "$mgmt" in
     '')          kind=nopass ;;
@@ -155,7 +158,7 @@ qr() {
   esac
   esc() { printf '%s' "$1" | sed 's/[\\;,:"]/\\&/g'; }
   hidden=""; [ "$(get 802-11-wireless.hidden)" = yes ] && hidden="H:true;"
-  rows="$(printf 'WIFI:T:%s;S:%s;P:%s;%s;' "$kind" "$(esc "$1")" "$(esc "$pass")" "$hidden" | qrencode -8 -l M -m 0 -t ASCII -o - | sed 's/\(.\)./\1/g')"
+  rows="$(printf 'WIFI:T:%s;S:%s;P:%s;%s;' "$kind" "$(esc "$ssid")" "$(esc "$pass")" "$hidden" | qrencode -8 -l M -m 0 -t ASCII -o - | sed 's/\(.\)./\1/g')"
   [ -n "$rows" ] || fail "Could not make the code."
   { printf '%s\n' "$pass"; printf '%s\n' "$rows"; } | jq -R -s -c 'split("\n") | {ok: true, msg: "", password: .[0], rows: (.[1:] | map(select(length > 0)))}'
 }

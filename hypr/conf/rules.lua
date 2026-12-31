@@ -15,6 +15,14 @@ hl.window_rule({
   center = true,
 })
 
+-- Omen Control and the screenshot editor are tools you open for a moment
+hl.window_rule({
+  name = "tools-floating",
+  match = { class = "^(omen-control|org\\.satty\\.satty|com\\.gabm\\.satty)$" },
+  float = true,
+  center = true,
+})
+
 -- The drop-down terminal (scripts/dropterm.sh): the full width of the screen, right under the bar, on its own special workspace
 hl.window_rule({
   name = "drop-down-terminal",

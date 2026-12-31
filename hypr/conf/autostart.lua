@@ -15,6 +15,7 @@ hl.on("hyprland.start", function()
   hl.exec_cmd("sh ~/.config/hypr/scripts/mouse.sh restore")            -- flat mouse acceleration comes back if it was on
   hl.exec_cmd("sh ~/.config/hypr/scripts/nightmode.sh restore")      -- night mode comes back if it was on
   hl.exec_cmd("python3 ~/.config/hypr/scripts/default-apps.py init")   -- newly installed apps get their file types; your choices stay
+  hl.exec_cmd("sh -c 'command -v omen-control && exec omen-control --background'")   -- fans of an HP OMEN / Victus (only when the app is installed)
   hl.exec_cmd("playerctld daemon")                                -- media keys control the player you used last
   hl.exec_cmd("sh -c 'sleep 3; xhost +SI:localuser:root'")        -- lets root GUI apps (Ventoy, PINCE, GParted) open windows
   hl.exec_cmd("sh -c 'a=/usr/lib/geoclue-2.0/demos/agent; [ -x $a ] && exec $a'")   -- location permission prompts (apps not listed in Settings > Location)
