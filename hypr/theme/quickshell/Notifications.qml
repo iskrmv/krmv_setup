@@ -54,7 +54,8 @@ Scope {
             root.remember(app)
             const urgent = notification.urgency === NotificationUrgency.Critical
             if (root.conf.muted.indexOf(app) >= 0 && !urgent) return          // hidden app: not shown at all
-            if (root.conf.dnd && !urgent) return                              // do not disturb
+            if ((root.conf.dnd || root.quiet) && !urgent) return                              // do not disturb
+            if (app === "Battery") root.dropFrom(app)                          // the new warning takes the place of the old one
             notification.tracked = true
             if (root.conf.sound && !soundProc.running) soundProc.running = true
         }
@@ -62,8 +63,18 @@ Scope {
         Component.onCompleted: { try { server.inlineReplySupported = true } catch (e) {} }
     }
 
+    function dropFrom(app) { for (const n of [...server.trackedNotifications.values]) if (n.appName === app) n.dismiss() }
+    // the reason is gone (the charger is plugged in): these cards leave by themselves
+    function closeFrom(app) {
+        for (let i = 0; i < cards.count; i++) {
+            const c = cards.itemAt(i)
+            if (c && c.modelData.appName === app) { const n = c.modelData; c.leave(() => n.dismiss()) }
+        }
+    }
+
     // shell.qml: room to leave at the right edge (the Wi-Fi / Bluetooth panel opens in the same corner)
     property real sideShift: 0
+    property bool quiet: false            // game mode
 
     // The window has room to spare and lets clicks through everywhere except on the cards. It is only resized in big steps (and
     // shrinks a moment after a card has left), never while a card is moving: that made the cards jump.
@@ -119,10 +130,10 @@ Scope {
                         if (after !== null) return
                         after = action
                         popup.typing = false
-                        moveAnim.to = 0; moveAnim.duration = root.theme.motion ? 150 : 1
+                        moveAnim.to = 0; moveAnim.duration = root.theme.motion ? 150 * root.theme.pace : 1
                         moveAnim.restart()
                     }
-                    Component.onCompleted: { moveAnim.to = 1; moveAnim.duration = root.theme.motion ? 240 : 1; moveAnim.start() }
+                    Component.onCompleted: { moveAnim.to = 1; moveAnim.duration = root.theme.motion ? 240 * root.theme.pace : 1; moveAnim.start() }
                     NumberAnimation {
                         id: moveAnim
                         target: slot; property: "v"; easing.type: Easing.OutCubic
@@ -133,12 +144,13 @@ Scope {
                         width: parent.width; height: implicitHeight
                         x: Math.round((1 - slot.v) * (popup.atRight ? 48 : -48))                    // ... and the card slides into it
                         opacity: slot.v
-                        layer.enabled: moveAnim.running
+                        layer.enabled: moveAnim.running; layer.smooth: true
                         theme: root.theme
                         notif: slot.modelData
                         onWantsTyping: on => popup.typing = on
                         onLeaving: action => slot.leave(action)
-                        duration: root.timeout
+                        // an urgent one that asks to stay (timeout 0) stays until it is closed
+                        duration: critical && slot.modelData.expireTimeout === 0 ? 0 : root.timeout
                     }
                 }
             }

@@ -12,11 +12,20 @@ PanelWindow {
     required property var theme
     property var widgets: []                       // [{ id, name, enabled }] from shell.qml
     signal closeRequested()
+    property bool powerModes: false
+    property bool keepAwake: false
+    signal keepAwakePicked(bool on)
+    property bool gameMode: false
+    signal gameModePicked(bool on)
+    property bool showUpdates: true
+    property int updateCount: 0
+    signal showUpdatesPicked(bool on)
+    signal updateRequested()
     property var widgetOpts: ({})
     signal optionChanged(string key, var value)
     signal widgetToggled(string id, bool on)
     signal moveWidgetsRequested()
-    signal motionChanged(bool on)                  // Animations > Preset: "Off" switches the shell's own effects off too
+    signal animPicked(string key, string value)    // Animations: the shell's own effects follow at once
     signal displayPicked(string kind, var value)   // something was chosen in the picker for the Display page
     signal mimeChanged()
 
@@ -36,7 +45,7 @@ PanelWindow {
 
     readonly property string api: Quickshell.env("HOME") + "/.config/hypr/scripts/settings-api.sh"
     property int page: 0
-    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", window: "auto", workspace: "auto" }, stretch: { enabled: false, width: 1440, height: 1080 },
+    property var st: ({ night: false, mouse: false, polkitClassic: false, batteryWarn: true, animations: { preset: "sharp", speed: "normal", window: "auto", workspace: "auto", popup: "grow" }, stretch: { enabled: false, width: 1440, height: 1080 },
                         layouts: "", screenMode: "extend", screens: 1, appearance: { font: "JetBrainsMono Nerd Font", termFont: "JetBrainsMono Nerd Font", cursor: "default", cursorSize: 24, palette: "tokyo-night", accent: "", transparency: true, glass: "subtle", blur: true }, dnsOn: false, dnsHost: "", locState: "on", plug: { enabled: true, power: true, usb: true, style: "classic", volume: 70, themeOk: true, customOk: false }, usb: { auto: false, dir: "system", helper: false, drives: [] }, phone: { auto: true, mounted: false, tool: true, dir: "/home/Phone", list: [] }, netMerge: { installed: false, running: false, autostart: false, version: "", latest: "", update: false }, wifiRadio: true, airplane: false, vpns: [], power: { screen: 0, lock: 0, sleep: 0 }, clipboard: { on: true, count: 0 }, bt: { present: false, powered: false, discoverable: false, name: "", devices: [] }, notify: { dnd: false, seconds: 10, position: "top-right", sound: false, muted: [], apps: [] }, sound: { outputs: [], inputs: [], cards: [], apps: [], defaultOutput: "", defaultInput: "", boost: false }, input: { mouseSens: 0, mouseAccel: "adaptive", mouseNatural: false, mouseScroll: 1, leftHanded: false, tpNatural: true, tpTap: true, tpDwt: true, tpScroll: 0.5 }, monitors: [], geo: [], wifi: [], sinks: [], defaultSink: "", dns: "" })
     signal touchpadNaturalChanged(bool on)         // the touchpad's natural scrolling was switched: the bar's volume / brightness follow it
     signal appearanceChanged(var cfg)              // fonts, colours or glass changed: shell.qml applies them to the bar and the panels at once
@@ -76,7 +85,7 @@ PanelWindow {
     readonly property var sideOrder: [0, 1, 2, 10, 3, 11, 4, 5, 6, 7, 8, 9]
     readonly property var pages: [
         { name: "Display",  icon: "\uf108", desc: "Screens, resolution, scale and night mode" },
-        { name: "Appearance", icon: "\uf1fc", desc: "Colours, fonts and cursor" },
+        { name: "Appearance", icon: "\uf1fc", desc: "Colours, glass, animations, fonts and cursor" },
         { name: "Network",  icon: "\uf1eb", desc: "Wi-Fi, VPN and DNS" },
         { name: "Sound",    icon: "\uf028", desc: "Outputs, microphones and app volumes" },
         { name: "Input",    icon: "\uf245", desc: "Mouse, touchpad and keyboard" },
@@ -84,7 +93,7 @@ PanelWindow {
         { name: "Privacy",  icon: "\uf124", desc: "Clipboard, camera and location" },
         { name: "Apps",     icon: "\uf00a", desc: "Default apps" },
         { name: "Shortcuts", icon: "\uf11c", desc: "Keyboard shortcuts" },
-        { name: "System",   icon: "\uf013", desc: "Sleep, animations, battery and cleanup" },
+        { name: "System",   icon: "\uf013", desc: "Power, sleep, battery and cleanup" },
         { name: "Devices",  icon: "\uf287", desc: "Bluetooth, phone and USB drives" },
         { name: "Notifications", icon: "\uf0f3", desc: "Popups, position and apps" }
     ]
@@ -98,7 +107,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     WlrLayershell.namespace: "krmv-ui"             // drawn and animated here: Hyprland adds no second animation (conf/rules.lua)
     visible: rev.alive
-    Reveal { id: rev; motion: app.theme.motion; open: app.open; showMs: 170; from: 0.96 }
+    Reveal { id: rev; theme: app.theme; open: app.open; showMs: 170; from: 0.96 }
     color: "transparent"
 
     onOpenChanged: if (open) { dispMsg = ""; pageEntered() } else { captureId = ""; picker.close() }
@@ -245,11 +254,20 @@ PanelWindow {
             picker.open("Add a VPN", files.map(f => ({ label: f.replace(Quickshell.env("HOME"), "~"), value: f })), { hint: "Files in Downloads, Documents and your home folder" })
         })
     }
+    function restoreBackup() {
+        callApi(["backup", "files"], t => {
+            const files = app.parse(t, [])
+            if (files.length === 0) { const m = Object.assign({}, app.slowMsgs); m.backup = "No krmv-settings file found in your home folder, Downloads, Documents or on a USB drive."; app.slowMsgs = m; return }
+            app.pickKind = "backup"
+            picker.open("Restore settings", files.map(f => ({ label: f.replace(Quickshell.env("HOME"), "~"), value: f })), { hint: "" })
+        })
+    }
     function pickProfile(card) {
         pickKind = "profile:" + card.name
         picker.open("Mode of " + card.desc, card.profiles.map(p => ({ label: p.desc + (p.name === card.active ? "   (now)" : ""), value: p.name })), { hint: "" })
     }
     function picked(value) {
+        if (pickKind === "backup") { slow(["backup", "import", value], "import"); return }
         if (pickKind === "vpn") { slow(["vpn", "import", value], "import"); return }
         if (pickKind.indexOf("profile:") === 0) { act(["sound", "profile", pickKind.substring(8), value]); return }
         if (pickKind.indexOf("disp:") === 0) { displayPicked(pickKind.substring(5), value); return }
@@ -457,7 +475,7 @@ PanelWindow {
     Rectangle {
         id: win
         anchors.centerIn: parent
-        opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
+        opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
         width: Math.min(app.width - 80, 1040); height: Math.min(app.height - 80, 700)
         color: app.theme.surface
         border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
@@ -721,6 +739,31 @@ PanelWindow {
                             subtitle: app.st.appearance.transparency ? "" : "Needs transparency"
                             Toggle { theme: app.theme; on: app.st.appearance.blur
                                      onToggled: app.act(["appearance", "set", "blur", app.st.appearance.blur ? "off" : "on"]) }
+                        }
+                    }
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf0d0"; title: "Animations"
+                        Repeater {
+                            model: [
+                                { key: "preset", title: "Preset", options: [ ["Off", "off"], ["Snappy", "snappy"], ["Sharp", "sharp"], ["Classic", "classic"], ["Calm", "calm"],
+                                                                             ["Smooth", "smooth"], ["Fluid", "fluid"], ["Spring", "spring"], ["Playful", "playful"] ] },
+                                { key: "speed", title: "Speed", options: [ ["Slow", "slow"], ["Normal", "normal"], ["Fast", "fast"] ] },
+                                { key: "window", title: "Windows", options: [ ["Auto", "auto"], ["Pop", "pop"], ["Zoom", "zoom"], ["Slide", "slide"], ["Rise", "rise"], ["Drop", "drop"], ["Gnome", "gnome"], ["Fade", "fade"] ] },
+                                { key: "workspace", title: "Workspaces", options: [ ["Auto", "auto"], ["Slide", "slide"], ["Vertical", "vertical"], ["Fade", "fade"], ["Slide + fade", "slidefade"], ["Vertical + fade", "vertfade"] ] },
+                                { key: "popup", title: "Popups and panels", options: [ ["Grow", "grow"], ["Zoom", "zoom"], ["Slide", "slide"], ["Fade", "fade"], ["None", "none"] ] }
+                            ]
+                            delegate: UiRow {
+                                id: animRow
+                                required property var modelData
+                                visible: modelData.key === "preset" || app.st.animations.preset !== "off"
+                                theme: app.theme; title: modelData.title
+                                UiSegment {
+                                    theme: app.theme; current: app.st.animations[animRow.modelData.key]
+                                    options: animRow.modelData.options.map(o => ({ label: o[0], value: o[1] }))
+                                    onPicked: v => { app.act(["animations", animRow.modelData.key, v]); app.animPicked(animRow.modelData.key, v) }
+                                }
+                            }
                         }
                     }
 
@@ -1513,9 +1556,28 @@ PanelWindow {
                 PageLoader { no: 9; sourceComponent: ColumnLayout {
                     spacing: 16
                     UiCard {
+                        visible: app.powerModes
+                        theme: app.theme
+                        icon: "\uf0e7"; title: "Power mode"
+                        UiRow { theme: app.theme; title: "Mode"; PowerModes { theme: app.theme } }
+                    }
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf11b"; title: "Game mode"
+                        subtitle: "SUPER + SHIFT + G"
+                        UiRow {
+                            theme: app.theme; title: "No animations, blur or notifications"
+                            Toggle { theme: app.theme; on: app.gameMode; onToggled: app.gameModePicked(!app.gameMode) }
+                        }
+                    }
+                    UiCard {
                         theme: app.theme
                         icon: "\uf011"; title: "Screen off and sleep"
                         subtitle: "A playing video keeps the screen on."
+                        UiRow {
+                            theme: app.theme; title: "Keep awake"
+                            Toggle { theme: app.theme; on: app.keepAwake; onToggled: app.keepAwakePicked(!app.keepAwake) }
+                        }
                         Repeater {
                             model: [ { key: "screen", title: "Turn the screen off after", sub: "" },
                                      { key: "lock", title: "Lock after", sub: "" },
@@ -1546,37 +1608,6 @@ PanelWindow {
                         }
                     }
                     UiCard {
-                        theme: app.theme
-                        icon: "\uf0d0"; title: "Animations"
-                        UiRow {
-                            theme: app.theme; title: "Preset"
-                            UiSegment {
-                                theme: app.theme; current: app.st.animations.preset
-                                options: [ { label: "Off", value: "off" }, { label: "Sharp", value: "sharp" }, { label: "Classic", value: "classic" },
-                                           { label: "Calm", value: "calm" }, { label: "Smooth", value: "smooth" }, { label: "Playful", value: "playful" } ]
-                                onPicked: v => { app.act(["animations", "preset", v]); app.motionChanged(v !== "off") }
-                            }
-                        }
-                        UiRow {
-                            theme: app.theme; title: "Window style"
-                            UiSegment {
-                                theme: app.theme; current: app.st.animations.window
-                                options: [ { label: "Auto", value: "auto" }, { label: "Pop", value: "pop" }, { label: "Slide", value: "slide" },
-                                           { label: "Gnome", value: "gnome" }, { label: "Fade", value: "fade" } ]
-                                onPicked: v => app.act(["animations", "window", v])
-                            }
-                        }
-                        UiRow {
-                            theme: app.theme; title: "Workspace style"
-                            UiSegment {
-                                theme: app.theme; current: app.st.animations.workspace
-                                options: [ { label: "Auto", value: "auto" }, { label: "Slide", value: "slide" }, { label: "Vertical", value: "vertical" },
-                                           { label: "Fade", value: "fade" }, { label: "Slide + fade", value: "slidefade" } ]
-                                onPicked: v => app.act(["animations", "workspace", v])
-                            }
-                        }
-                    }
-                    UiCard {
                         visible: app.hasBattery
                         theme: app.theme
                         icon: "\uf240"; title: "Battery"
@@ -1586,6 +1617,31 @@ PanelWindow {
                             Toggle { theme: app.theme; on: app.st.batteryWarn; onToggled: app.act(["battery-warn", "toggle"]) }
                         }
                         UiButton { theme: app.theme; text: "Show me the three warnings (20%, 10%, 5%)"; onClicked: app.act(["battery-warn", "test"]) }
+                    }
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf019"; title: "Updates"
+                        UiRow {
+                            theme: app.theme; title: "Show in the bar"
+                            Toggle { theme: app.theme; on: app.showUpdates; onToggled: app.showUpdatesPicked(!app.showUpdates) }
+                        }
+                        UiButton { theme: app.theme; icon: "\uf019"; text: app.updateCount > 0 ? "Install " + app.updateCount + (app.updateCount === 1 ? " update" : " updates") : "Update now"; onClicked: app.updateRequested() }
+                    }
+                    UiCard {
+                        theme: app.theme
+                        icon: "\uf0c7"; title: "Backup"
+                        subtitle: "Everything you changed in Settings, without passwords"
+                        RowLayout {
+                            spacing: 10
+                            UiButton { theme: app.theme; icon: "\uf0c7"; text: "Save to a file"; active: slowProc.card !== "backup" || app.slowKey === ""; onClicked: app.slow(["backup", "export"], "export") }
+                            UiButton { theme: app.theme; icon: "\uf0e2"; text: "Restore..."; onClicked: app.restoreBackup() }
+                        }
+                        Text {
+                            visible: text !== ""
+                            Layout.fillWidth: true; wrapMode: Text.Wrap
+                            text: app.slowMsgs.backup || ""; color: app.theme.icon
+                            font.family: app.theme.font; font.pixelSize: app.theme.size - 1
+                        }
                     }
                     UiCard {
                         theme: app.theme

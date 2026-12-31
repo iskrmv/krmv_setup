@@ -48,6 +48,9 @@ state() {
   if want 1; then                                                      # ---- Appearance
     appearance="$(sh "$S/appearance.sh" get 2>/dev/null)"; [ -n "$appearance" ] || appearance='{"font":"JetBrainsMono Nerd Font","termFont":"JetBrainsMono Nerd Font","cursor":"default","cursorSize":24}'
     add "$(jq -n -c --argjson a "$appearance" '{appearance: $a}')"
+    an_preset=; an_speed=; an_window=; an_workspace=; an_popup=; loadconf "$STATE/animations.conf" an_
+    add "$(jq -n -c --arg p "${an_preset:-sharp}" --arg s "${an_speed:-normal}" --arg w "${an_window:-auto}" --arg ws "${an_workspace:-auto}" --arg pop "${an_popup:-grow}" \
+      '{animations: {preset: $p, speed: $s, window: $w, workspace: $ws, popup: $pop}}')"
   fi
 
   if want 2; then                                                      # ---- Network
@@ -104,9 +107,7 @@ state() {
   if want 9; then                                                      # ---- System
     [ -e "$STATE/polkit-stock" ] && classic=true || classic=false
     [ -e "$STATE/battery-warn-off" ] && bwarn=false || bwarn=true
-    an_preset=; an_window=; an_workspace=; loadconf "$STATE/animations.conf" an_
-    add "$(jq -n -c --argjson classic "$classic" --argjson bwarn "$bwarn" --arg anim "${an_preset:-sharp}" --arg awin "${an_window:-auto}" --arg aws "${an_workspace:-auto}" \
-      '{polkitClassic: $classic, batteryWarn: $bwarn, animations: {preset: $anim, window: $awin, workspace: $aws}}')"
+    add "$(jq -n -c --argjson classic "$classic" --argjson bwarn "$bwarn" '{polkitClassic: $classic, batteryWarn: $bwarn}')"
     power="$(sh "$S/power.sh" get 2>/dev/null)"; [ -n "$power" ] || power='{"screen":0,"lock":0,"sleep":0}'
     add "$(jq -n -c --argjson p "$power" '{power: $p}')"
   fi
@@ -154,15 +155,18 @@ case "${1:-state}" in
     touch "$STATE/input.conf"
     if grep -q "^$key=" "$STATE/input.conf"; then sed -i "s|^$key=.*|$key=$val|" "$STATE/input.conf"; else echo "$key=$val" >> "$STATE/input.conf"; fi
     hyprctl eval "hl.config({ input = { $lua } })" >/dev/null 2>&1 ;;
-  animations)    # animations preset <name> | window <style> | workspace <style>   (saved, then the config is reloaded)
+  animations)    # animations preset|speed|window|workspace|popup <value>   (saved, then the config is reloaded)
     case "$2:$3" in
-      preset:off|preset:sharp|preset:classic|preset:calm|preset:smooth|preset:playful) ;;
-      window:auto|window:pop|window:slide|window:gnome|window:fade) ;;
-      workspace:auto|workspace:slide|workspace:vertical|workspace:fade|workspace:slidefade) ;;
+      preset:off|preset:snappy|preset:sharp|preset:classic|preset:calm|preset:smooth|preset:fluid|preset:spring|preset:playful) ;;
+      speed:slow|speed:normal|speed:fast) ;;
+      popup:grow|popup:zoom|popup:slide|popup:fade|popup:none) ;;
+      window:auto|window:pop|window:zoom|window:slide|window:rise|window:drop|window:gnome|window:fade) ;;
+      workspace:auto|workspace:slide|workspace:vertical|workspace:fade|workspace:slidefade|workspace:vertfade) ;;
       *) exit 1 ;;
     esac
     touch "$STATE/animations.conf"
     if grep -q "^$2=" "$STATE/animations.conf"; then sed -i "s|^$2=.*|$2=$3|" "$STATE/animations.conf"; else echo "$2=$3" >> "$STATE/animations.conf"; fi
+    [ "$2" = popup ] && exit 0                # only the shell's own popups: nothing to tell Hyprland
     hyprctl reload >/dev/null 2>&1
     # a reload resets live-only settings: bring the game mouse profile back
     sh "$S/mouse.sh" restore >/dev/null 2>&1 & ;;
@@ -170,11 +174,7 @@ case "${1:-state}" in
     case "$2" in
       toggle) if [ -e "$STATE/battery-warn-off" ]; then rm -f "$STATE/battery-warn-off"; else : > "$STATE/battery-warn-off"; fi ;;
       test)   # the three warnings, one after the other, exactly as the real ones look (20 %, 10 %, 5 %)
-        ( notify-send -u normal   -i battery-caution "Battery low"          "20% left. Plug in the charger soon."
-          sleep 2
-          notify-send -u critical -i battery-low     "Battery very low"     "10% left. Plug in the charger now."
-          sleep 2
-          notify-send -u critical -i battery-empty   "Battery almost empty" "5% left. The laptop will turn off soon: save your work and plug in." ) >/dev/null 2>&1 & ;;
+        ( for l in 20 10 5; do sh "$S/battery.sh" warn "$l" "$l" test; sleep 3; done ) >/dev/null 2>&1 & ;;
     esac ;;
   toggle-night)  sh "$S/nightmode.sh" toggle >/dev/null 2>&1 ;;
   toggle-mouse)  sh "$S/mouse.sh" toggle >/dev/null 2>&1 ;;
@@ -270,6 +270,7 @@ case "${1:-state}" in
     shift; sh "$S/wifi.sh" "$@" ;;
   power)         shift; sh "$S/power.sh" "$@" ;;                         # set screen|lock|sleep <seconds>
   airplane)      sh "$S/wifi.sh" airplane "$2" ;;                         # on | off
+  backup)        shift; sh "$S/backup.sh" "$@" ;;                         # export | files | import <file>
   vpn)           shift; sh "$S/vpn.sh" "$@" ;;                            # list | up|down|delete <uuid> | files | import <file>
   bt)            shift; sh "$S/bt.sh" "$@" ;;                             # see scripts/bt.sh
   clipboard)     sh "$S/clipboard.sh" "$2" >/dev/null 2>&1 ;;             # on | off | clear

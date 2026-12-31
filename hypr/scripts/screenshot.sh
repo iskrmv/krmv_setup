@@ -1,10 +1,11 @@
 #!/bin/sh
 # Screenshots with grim. Every mode saves to ~/Pictures/Screenshots AND copies the image to the clipboard.
-# Usage: screenshot.sh [region|monitor|all|window]
+# Usage: screenshot.sh [region|monitor|all|window|text]
 #   region   select an area with the mouse (the screen FREEZES while you select)   (SUPER + SHIFT + S)
 #   monitor  the focused monitor, instantly           (Print)
 #   all      every monitor, instantly                 (CTRL + Print)
 #   window   the focused window, instantly            (CTRL + SHIFT + Print)
+#   text     select an area and copy the TEXT in it   (SUPER + SHIFT + C): nothing is saved, scripts/ocr.sh reads it
 #
 # The mouse pointer is never in the picture: it is hidden for the fraction of a second the screen is captured
 # (some drivers, NVIDIA especially, draw the pointer into the capture even though grim does not ask for it).
@@ -19,6 +20,8 @@ file="$dir/$(date +%Y-%m-%d_%H-%M-%S).png"
 SCRIPTS="$(dirname "$0")"
 freeze_pid=""
 tmp=""
+shot=""
+[ "$mode" = text ] && { shot="$(mktemp --suffix=.png)"; file="$shot"; }
 cursor_hidden=0
 
 hide_cursor() { hyprctl eval 'hl.config({ cursor = { invisible = true } })' >/dev/null 2>&1 && cursor_hidden=1; sleep 0.06; }
@@ -28,11 +31,12 @@ cleanup() {
   freeze_pid=""
   show_cursor
   [ -n "$tmp" ] && rm -f "$tmp"
+  [ -n "$shot" ] && rm -f "$shot"
 }
 trap cleanup EXIT HUP INT TERM
 
 case "$mode" in
-  region)
+  region|text)
     pidof slurp >/dev/null 2>&1 && exit 0
     # 1. grab the whole screen FIRST, with the pointer hidden
     tmp="$(mktemp --suffix=.ppm)"
@@ -91,10 +95,11 @@ case "$mode" in
     grim -g "$geom" "$file" || exit 1
     ;;
   *)
-    echo "Usage: $0 [region|monitor|all|window]"; exit 1
+    echo "Usage: $0 [region|monitor|all|window|text]"; exit 1
     ;;
 esac
 
 show_cursor
+[ "$mode" = text ] && { sh "$SCRIPTS/ocr.sh" "$file"; exit 0; }
 wl-copy < "$file"
 notify-send -i "$file" "Screenshot saved" "$file"

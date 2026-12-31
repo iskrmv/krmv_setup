@@ -68,7 +68,7 @@ Scope {
 
     PanelWindow {
         visible: rev.alive
-        Reveal { id: rev; motion: sw.theme.motion; open: sw.shown; cut: true; showMs: 110; from: 0.97 }     // closes at once: you are already in the other window
+        Reveal { id: rev; theme: sw.theme; open: sw.shown; cut: true; showMs: 110; from: 0.97 }     // closes at once: you are already in the other window
         WlrLayershell.namespace: "krmv-ui"
         screen: Quickshell.screens[0]
         exclusionMode: ExclusionMode.Ignore
@@ -80,7 +80,7 @@ Scope {
 
         Rectangle {
             anchors.fill: parent
-            opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
+            opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
             color: sw.theme.surface
             border.width: 1
             border.color: sw.theme.muted

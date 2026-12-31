@@ -162,7 +162,7 @@ Item {
     // ---- the floating popup ----
     Reveal {
         id: rev
-        motion: media.theme.motion; open: media.showPopup && media.active
+        theme: media.theme; open: media.showPopup && media.active
         cut: media.activePopup !== "" && media.activePopup !== media.popupId
     }
     PopupWindow {
@@ -180,7 +180,7 @@ Item {
             color: media.theme.surface
             border.width: 1
             border.color: media.theme.muted
-            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
+            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
 
             HoverHandler { onHoveredChanged: media.hoverPopup = hovered }
 

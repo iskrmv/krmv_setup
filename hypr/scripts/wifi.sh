@@ -10,6 +10,7 @@
 #   wifi.sh auto <uuid> yes|no  connect by itself or not
 #   wifi.sh power on|off        Wi-Fi radio
 #   wifi.sh radio               prints on / off
+#   wifi.sh qr <ssid>           JSON: {"ok":..,"msg":"..","password":"..","rows":["## #..", ...]} for the QR code of a saved network
 #   wifi.sh airplane on|off|state   airplane mode: Wi-Fi, mobile data and Bluetooth off; off again = back to how they were
 #   wifi.sh diagnose            writes wifi-diagnose.txt (Wi-Fi card, driver, what happened before the last freeze)
 #
@@ -141,6 +142,24 @@ diagnose() {
   echo "$f"
 }
 
+qr() {
+  fail() { jq -n -c --arg m "$1" '{ok: false, msg: $m, password: "", rows: []}'; exit 0; }
+  command -v qrencode >/dev/null 2>&1 || fail "qrencode is not installed"
+  u="$(uuid_of "$1")"; [ -n "$u" ] || fail "This network is not saved."
+  get() { timeout 10 nmcli --escape no -s -g "$1" connection show uuid "$u" 2>/dev/null | head -n1; }
+  mgmt="$(get 802-11-wireless-security.key-mgmt)"; pass=""
+  case "$mgmt" in
+    '')          kind=nopass ;;
+    wpa-psk|sae) kind=WPA; pass="$(get 802-11-wireless-security.psk)"; [ -n "$pass" ] || fail "Could not read the password." ;;
+    *)           fail "This kind of network cannot be shared with a code." ;;
+  esac
+  esc() { printf '%s' "$1" | sed 's/[\\;,:"]/\\&/g'; }
+  hidden=""; [ "$(get 802-11-wireless.hidden)" = yes ] && hidden="H:true;"
+  rows="$(printf 'WIFI:T:%s;S:%s;P:%s;%s;' "$kind" "$(esc "$1")" "$(esc "$pass")" "$hidden" | qrencode -8 -l M -m 0 -t ASCII -o - | sed 's/\(.\)./\1/g')"
+  [ -n "$rows" ] || fail "Could not make the code."
+  { printf '%s\n' "$pass"; printf '%s\n' "$rows"; } | jq -R -s -c 'split("\n") | {ok: true, msg: "", password: .[0], rows: (.[1:] | map(select(length > 0)))}'
+}
+
 case "$1" in
   list)    list "$2" ;;
   join)    join "$2" "$3" ;;
@@ -149,6 +168,7 @@ case "$1" in
   auto)    nm connection modify uuid "$2" connection.autoconnect "$3" >/dev/null; echo ok ;;
   power)   nm radio wifi "$2" >/dev/null; echo ok ;;
   radio)   [ "$(nm radio wifi)" = enabled ] && echo on || echo off ;;
+  qr)      qr "$2" ;;
   airplane) airplane "$2" ;;
   diagnose) diagnose ;;
   *) echo "Usage: $0 list [scan] | join <ssid> [password] | down <uuid> | forget <uuid> | auto <uuid> yes|no | power on|off | radio | airplane on|off|state | diagnose"; exit 1 ;;

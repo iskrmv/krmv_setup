@@ -55,6 +55,10 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
     # clipboard, screenshots, file manager, helpers (hyprpicker: Wayland color picker; btop: system monitor)
     wl-clipboard cliphist grim slurp libnotify jq yazi fd ripgrep fzf poppler wev pacman-contrib ttf-poppins
     hyprpicker btop
+    # screen recorder; text recognition (copy text from the screen) in English and Russian
+    wf-recorder tesseract tesseract-data-eng tesseract-data-rus
+    # Wi-Fi QR code; "camera in use" in the bar
+    qrencode inotify-tools psmisc
     # media keys, camera, XWayland + Qt/GTK Wayland support (root GUI apps like Ventoy and PINCE need XWayland and xhost)
     playerctl snapshot imagemagick gamescope jmtpfs libmtp alsa-utils geoclue xorg-xwayland xorg-xhost qt5-wayland qt6-wayland
     xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm   # Qt's X11 plugin needs these (PINCE, Ventoy GUI)
@@ -112,6 +116,17 @@ if [ -z "${SKIP_PACKAGES:-}" ]; then
     ''|/etc/mpv/scripts/*) ;;
     *) mkdir -p "$HOME/.config/mpv/scripts"; ln -sf "$mpris_so" "$HOME/.config/mpv/scripts/mpris.so" ;;
   esac
+fi
+
+# Power mode (saver / balanced / performance) in the battery popup and in Settings > System. Left out when another tool already does this job.
+if [ -z "${SKIP_PACKAGES:-}" ]; then
+  if pacman -Qq tlp >/dev/null 2>&1 || pacman -Qq tuned >/dev/null 2>&1 || pacman -Qq auto-cpufreq >/dev/null 2>&1; then
+    echo "TLP, tuned or auto-cpufreq is installed - leaving the power settings to it"
+  elif "${PAC[@]}" power-profiles-daemon; then
+    sudo systemctl enable --now power-profiles-daemon.service || warn "Could not start power-profiles-daemon"
+  else
+    warn "Could not install power-profiles-daemon - the rest of the setup still works"
+  fi
 fi
 
 # More fonts to choose in Settings > Appearance (JetBrainsMono Nerd Font, the default, is installed above). Its own call: a font that is
@@ -281,7 +296,7 @@ printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Settings' 'Comment=Disp
   "Exec=sh $CFG/hypr/scripts/settings.sh" 'Icon=krmv-settings' 'Terminal=false' 'Categories=Settings;' \
   'Keywords=settings;preferences;default apps;shortcuts;keyboard;widgets;night mode;' \
   > "$HOME/.local/share/applications/krmv-settings.desktop"
-printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Clock' 'Comment=Alarms, timer, stopwatch and reminders' \
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Clock' 'Comment=Calendar, alarms, timer and stopwatch' \
   "Exec=qs -p $CFG/hypr/theme/quickshell/shell.qml ipc call widgets clock" 'Icon=krmv-clock' 'Terminal=false' 'Categories=Utility;Clock;' \
   'Keywords=clock;timer;alarm;stopwatch;reminder;calendar;' \
   > "$HOME/.local/share/applications/krmv-clock.desktop"

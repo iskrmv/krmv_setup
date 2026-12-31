@@ -24,7 +24,7 @@ while IFS="$TAB" read -r id keys desc cmd; do
   fi
   esc="$(printf '%s' "$cmd" | sed 's/\\/\\\\/g; s/"/\\"/g')"
   printf 'hl.bind("%s", hl.dsp.exec_cmd("%s"))   -- %s\n' "$keys" "$esc" "$desc" >> "$lua_tmp"
-  shown="$(printf '%s' "$keys" | sed 's/ slash$/ \//; s/ period$/ ./; s/ comma$/ ,/')"
+  shown="$(printf '%s' "$keys" | sed 's/ slash$/ \//; s/ period$/ ./; s/ comma$/ ,/; s/ grave$/ `/')"
   printf '%-22s %s\n' "$shown" "$desc" >> "$txt_tmp"
 done < "$DEF"
 

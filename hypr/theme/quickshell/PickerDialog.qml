@@ -18,7 +18,7 @@ Item {
     signal picked(var value)
     visible: rev.alive
     readonly property bool showing: rev.open
-    Reveal { id: rev; motion: dlg.theme.motion; showMs: 150; hideMs: 90; from: 0.95 }
+    Reveal { id: rev; theme: dlg.theme; showMs: 150; hideMs: 90; from: 0.95 }
     anchors.fill: parent
     z: 50
 
@@ -69,7 +69,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round((parent.height - heightFor(dlg.all.length)) / 2)
         clip: true
-        opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy
+        opacity: rev.v; scale: rev.scale; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
         color: Qt.alpha(dlg.theme.surface, 1)            // solid: the page behind it must not shine through
         border.color: dlg.theme.muted; border.width: 1
         MouseArea { anchors.fill: parent }                // clicks inside do not reach the dimmed backdrop

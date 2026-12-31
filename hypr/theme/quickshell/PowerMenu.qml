@@ -17,7 +17,7 @@ PanelWindow {
     focusable: open
     WlrLayershell.namespace: "krmv-ui"
     visible: rev.alive
-    Reveal { id: rev; motion: menu.theme.motion; open: menu.open; showMs: 160; from: 0.96 }
+    Reveal { id: rev; theme: menu.theme; open: menu.open; showMs: 160; from: 0.96 }
     color: "transparent"
 
     readonly property var actions: [
@@ -52,7 +52,7 @@ PanelWindow {
         ColumnLayout {
             anchors.centerIn: parent
             spacing: 10
-            scale: rev.scale; layer.enabled: rev.busy
+            scale: rev.scale; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
 
             Text {
                 Layout.alignment: Qt.AlignHCenter

@@ -22,7 +22,7 @@ PanelWindow {
         shown = true
         hideTimer.restart()
     }
-    // icon names: play, pause, next, prev, music, touchpad, touchpad-off, night
+    // icon names: play, pause, next, prev, music, touchpad, touchpad-off, night, keyboard, text, awake, power, game
     function showMessage(icon, text, sub) {
         kind = "message"; msgIcon = icon; msgText = text; msgSub = sub
         shown = true
@@ -32,7 +32,7 @@ PanelWindow {
 
     screen: Quickshell.screens[0]
     visible: rev.alive
-    Reveal { id: rev; motion: osd.theme.motion; open: osd.shown; showMs: 140; hideMs: 140 }
+    Reveal { id: rev; theme: osd.theme; open: osd.shown; showMs: 140; travel: -28; hideMs: 140 }
     WlrLayershell.namespace: "krmv-ui"
     anchors { bottom: true }
     margins { bottom: 110 }
@@ -44,7 +44,8 @@ PanelWindow {
 
     readonly property var msgGlyphs: ({
         "play": "\uf04b", "pause": "\uf04c", "next": "\uf051", "prev": "\uf048", "music": "\uf001",
-        "touchpad": "\uf245", "touchpad-off": "\uf05e", "night": "\uf186", "keyboard": "\uf11c"
+        "touchpad": "\uf245", "touchpad-off": "\uf05e", "night": "\uf186", "keyboard": "\uf11c",
+        "text": "\uf0ea", "awake": "\uf0f4", "power": "\uf0e7", "game": "\uf11b"
     })
     readonly property string glyph: kind === "message" ? (msgGlyphs[msgIcon] || "\uf05a")
                                     : kind === "brightness" ? "\uf185"
@@ -56,7 +57,7 @@ PanelWindow {
         color: osd.theme.surface
         border.width: 1
         border.color: osd.theme.muted
-        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Bottom; layer.enabled: rev.busy
+        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Bottom; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
 
         RowLayout {
             anchors { fill: parent; leftMargin: 18; rightMargin: 18 }

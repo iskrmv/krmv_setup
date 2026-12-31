@@ -15,6 +15,16 @@ hl.window_rule({
   center = true,
 })
 
+-- The drop-down terminal (scripts/dropterm.sh): the full width of the screen, right under the bar, on its own special workspace
+hl.window_rule({
+  name = "drop-down-terminal",
+  match = { class = "^krmv-drop$" },
+  workspace = "special:term",
+  float = true,
+  size = { "monitor_w", "monitor_h * 0.45" },
+  move = { 0, 32 },
+})
+
 -- Waydroid (and some games/VMs) ask Hyprland to forward ALL shortcuts to them, which silently disables
 -- SUPER + K, SUPER + Q and friends while they are focused. Never allow that.
 hl.window_rule({
@@ -42,7 +52,7 @@ hl.layer_rule({
 -- panel on the screen while the next one was already opening.
 hl.layer_rule({
   name = "krmv-ui-own-animation",
-  match = { namespace = "^krmv-ui$" },
+  match = { namespace = "^krmv-(ui|frame)$" },          -- frame: the red frame around the area that is being recorded
   no_anim = true,
 })
 

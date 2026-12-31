@@ -9,12 +9,13 @@ SUPER + 1 ... 0        Go to workspace 1-10
 SUPER + SHIFT + 1...0  Move window to workspace 1-10
 SUPER + left drag      Move window
 SUPER + right drag     Resize window
+SUPER + scroll         Magnifier (middle click: back to normal)
 4-finger swipe L / R   Switch workspace
 ALT + SHIFT            Switch keyboard layout (English / Russian)
 Volume keys            Volume up / down / mute
 Brightness keys        Brightness up / down
 Media keys             Play / pause / next / previous
-Bar: click the clock   Clock app: timer, alarm, stopwatch
+Bar: click the clock   Clock app: calendar, alarm, timer, stopwatch
 Touchpad key           Touchpad on / off
 Power icon (bar)       Power menu: lock, log out, sleep, reboot, power off
 Bar: hover icons       CPU / RAM / disk details, volume + brightness sliders

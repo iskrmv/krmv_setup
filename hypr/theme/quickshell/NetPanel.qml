@@ -31,13 +31,14 @@ PanelWindow {
     focusable: open                           // while it fades out the keyboard is already back in your window
     WlrLayershell.namespace: "krmv-ui"         // drawn and animated here: Hyprland adds no second animation (conf/rules.lua)
     visible: rev.alive
-    Reveal { id: rev; motion: panel.theme.motion; open: panel.open; cut: panel.cut }
+    Reveal { id: rev; theme: panel.theme; open: panel.open; cut: panel.cut }
     implicitWidth: 340
     implicitHeight: boxSize.window
     SmoothSize { id: boxSize; target: Math.ceil(col.implicitHeight) + 28; shown: rev.alive; motion: panel.theme.motion }
     color: "transparent"
 
-    onOpenChanged: if (open) { selected = ""; status = ""; refreshNow() }
+    property string sharing: ""               // the network whose QR code is shown
+    onOpenChanged: if (open) { sharing = ""; qr.clear(); selected = ""; status = ""; refreshNow() }
 
     function refresh() { savedProc.running = true; if (!listProc.running) { listProc.quick = false; listProc.running = true } }
     // Opening the panel: first what NetworkManager already knows (at once), then a real look around (that takes a few seconds)
@@ -151,7 +152,7 @@ PanelWindow {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: boxSize.size
         clip: true
-        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
+        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
         color: panel.theme.surface
         border.color: panel.theme.muted
         border.width: 1
@@ -200,7 +201,7 @@ PanelWindow {
             ListView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(260, netModel.count * 36)
-                visible: panel.wifiOn && netModel.count > 0
+                visible: panel.wifiOn && netModel.count > 0 && panel.sharing === ""
                 clip: true
                 model: netModel
                 delegate: Rectangle {
@@ -219,10 +220,22 @@ PanelWindow {
                         Text { Layout.fillWidth: true; text: row.ssid; elide: Text.ElideRight; color: row.active ? panel.theme.icon : panel.theme.fg; font.family: panel.theme.font; font.pixelSize: panel.theme.size }
                         Text { visible: row.security !== "" && row.security !== "--"; text: "\uf023"; color: panel.theme.dim; font.family: panel.theme.font; font.pixelSize: panel.theme.size - 2 }
                         Text { text: row.strength + "%"; color: panel.theme.dim; font.family: panel.theme.font; font.pixelSize: panel.theme.size - 2 }
+                        Item { visible: row.active; implicitWidth: 20; implicitHeight: 20 }
                     }
                     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: panel.pick({ ssid: row.ssid, security: row.security, active: row.active }) }
+                    MouseArea {                                    // the QR code of the network you are on
+                        id: qrArea
+                        visible: row.active
+                        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+                        width: 36; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: { panel.sharing = row.ssid; qr.show(row.ssid) }
+                        Text { anchors.centerIn: parent; text: "\uf029"; color: qrArea.containsMouse ? panel.theme.bright : panel.theme.icon; font.family: panel.theme.font; font.pixelSize: panel.theme.size }
+                    }
                 }
             }
+
+            WifiQr { id: qr; visible: panel.sharing !== ""; Layout.fillWidth: true; theme: panel.theme }
+            UiButton { visible: panel.sharing !== ""; Layout.alignment: Qt.AlignHCenter; theme: panel.theme; kind: "ghost"; text: "Back"; onClicked: { panel.sharing = ""; qr.clear() } }
 
             // Password input
             Rectangle {

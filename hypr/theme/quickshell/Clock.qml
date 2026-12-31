@@ -1,5 +1,5 @@
-// Clock.qml - bar shows HH:mm only; hover shows a floating popup with seconds + the whole month
-// A small dot marks days that have a reminder (add them in the clock app: click the clock, tab "Reminders").
+// Clock.qml - bar shows HH:mm only; hover shows a floating popup with seconds, the month and the next reminder.
+// The popup stays while the mouse is on it: the wheel changes the month, a click on a day opens it in the clock app.
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -13,27 +13,9 @@ Item {
     property bool lit: false                // the clock app is open
     signal popupRequested()
     signal clicked()
+    signal dayClicked(var date)
     implicitWidth: label.implicitWidth
     implicitHeight: 30
-
-    readonly property var monthNames: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-    readonly property var dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-    readonly property var headers: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-
-    function cells(d) {
-        const y = d.getFullYear(), m = d.getMonth()
-        const first = (new Date(y, m, 1).getDay() + 6) % 7   // week starts on Monday
-        const n = new Date(y, m + 1, 0).getDate()
-        const out = []
-        for (let i = 0; i < first; i++) out.push(0)
-        for (let i = 1; i <= n; i++) out.push(i)
-        return out
-    }
-    function hasNote(day) {
-        if (day <= 0 || clock.engine === null || clock.engine === undefined) return false
-        const d = new Date(clock.nowDate.getFullYear(), clock.nowDate.getMonth(), day)
-        return clock.engine.hasReminder(clock.engine.noteKey(d))
-    }
 
     // our own one-second check (SystemClock could stay on the old minute for up to 30 s after a lock or sleep)
     property date nowDate: new Date()
@@ -41,7 +23,7 @@ Item {
         interval: 1000; running: true; repeat: true
         onTriggered: { const d = new Date(); if (d.getMinutes() !== clock.nowDate.getMinutes() || d.getDate() !== clock.nowDate.getDate() || d.getHours() !== clock.nowDate.getHours()) clock.nowDate = d }
     }
-    SystemClock { id: secClock; enabled: area.containsMouse; precision: SystemClock.Seconds }
+    SystemClock { id: secClock; enabled: rev.alive; precision: SystemClock.Seconds }
 
     Text {
         id: label
@@ -59,11 +41,18 @@ Item {
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: clock.clicked() }
 
-    readonly property bool wantPopup: area.containsMouse && !suppressPopup
-    onWantPopupChanged: if (wantPopup) popupRequested()
+    // It closes a moment after the mouse has left both the clock and the popup, so there is time to move from one to the other.
+    property bool hoverPopup: false
+    property bool showPopup: false
+    readonly property bool wantPopup: (area.containsMouse || hoverPopup) && !suppressPopup
+    onWantPopupChanged: { if (wantPopup) { popupRequested(); if (!showPopup) grid.goToday(); showPopup = true; leaveTimer.stop() } else leaveTimer.restart() }
+    onSuppressPopupChanged: if (suppressPopup) { showPopup = false; hoverPopup = false }
+    onActivePopupChanged: if (activePopup !== "" && activePopup !== "clock") { showPopup = false; hoverPopup = false }
+    Timer { id: leaveTimer; interval: 250; onTriggered: clock.showPopup = false }
+    readonly property var next: engine ? (engine.upcoming(1)[0] || null) : null
     Reveal {
         id: rev
-        motion: clock.theme.motion; open: clock.wantPopup
+        theme: clock.theme; open: clock.showPopup
         cut: clock.suppressPopup || (clock.activePopup !== "" && clock.activePopup !== "clock")
     }
     PopupWindow {
@@ -71,7 +60,7 @@ Item {
         anchor.item: clock
         anchor.edges: Edges.Bottom
         anchor.gravity: Edges.Bottom
-        implicitWidth: 7 * 34 + 32
+        implicitWidth: 7 * 36 + 32
         implicitHeight: col.implicitHeight + 32 + 6
         color: "transparent"
 
@@ -82,7 +71,8 @@ Item {
             color: clock.theme.surface
             border.color: clock.theme.muted
             border.width: 1
-            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
+            HoverHandler { onHoveredChanged: clock.hoverPopup = hovered }
+            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
 
             ColumnLayout {
                 id: col
@@ -97,51 +87,27 @@ Item {
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: clock.dayNames[clock.nowDate.getDay()] + ", " + clock.nowDate.getDate() + " " + clock.monthNames[clock.nowDate.getMonth()] + " " + clock.nowDate.getFullYear()
+                    text: Qt.formatDate(clock.nowDate, "dddd, d MMMM yyyy")
                     color: clock.theme.fg
                     font.family: clock.theme.font; font.pixelSize: clock.theme.size
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: clock.theme.muted; Layout.topMargin: 4; Layout.bottomMargin: 4 }
 
-                Grid {
-                    Layout.alignment: Qt.AlignHCenter
-                    columns: 7
-                    Repeater {
-                        model: clock.headers
-                        delegate: Text {
-                            required property string modelData
-                            width: 34; height: 24
-                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                            text: modelData; color: clock.theme.dim
-                            font.family: clock.theme.font; font.pixelSize: clock.theme.size - 2
-                        }
-                    }
-                    Repeater {
-                        model: clock.cells(clock.nowDate)
-                        delegate: Item {
-                            required property int modelData
-                            width: 34; height: 28
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 26; height: 26; radius: 0
-                                visible: modelData === clock.nowDate.getDate()
-                                color: clock.theme.icon
-                            }
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData > 0 ? modelData : ""
-                                color: modelData === clock.nowDate.getDate() ? clock.theme.bg : clock.theme.fg
-                                font.bold: modelData === clock.nowDate.getDate()
-                                font.family: clock.theme.font; font.pixelSize: clock.theme.size - 1
-                            }
-                            Rectangle {
-                                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 1 }
-                                width: 4; height: 4; radius: 0
-                                visible: clock.hasNote(modelData)
-                                color: modelData === clock.nowDate.getDate() ? clock.theme.bg : clock.theme.icon
-                            }
-                        }
-                    }
+                CalendarGrid {
+                    id: grid
+                    Layout.fillWidth: true
+                    theme: clock.theme; engine: clock.engine
+                    todayKey: key(clock.nowDate)
+                    cellW: 36; cellH: 28
+                    onPicked: d => clock.dayClicked(d)
+                }
+                Text {
+                    visible: clock.next !== null
+                    Layout.fillWidth: true; Layout.topMargin: 4
+                    textFormat: Text.PlainText; elide: Text.ElideRight
+                    text: clock.next === null ? "" : (clock.next.date === grid.todayKey ? "" : Qt.formatDate(new Date(clock.next.date + "T12:00:00"), "d MMM") + "  ") + clock.next.time + "  " + clock.next.text
+                    color: clock.theme.fg
+                    font.family: clock.theme.font; font.pixelSize: clock.theme.size - 2
                 }
             }
         }

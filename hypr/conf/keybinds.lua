@@ -47,6 +47,16 @@ end
 hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
+-- Magnifier: SUPER + scroll zooms into the screen around the pointer, SUPER + middle click goes back
+local function zoom(factor)
+  local now = (hl.get_config("cursor.zoom_factor") or 1) * factor
+  if now < 1.05 then now = 1 elseif now > 8 then now = 8 end
+  hl.config({ cursor = { zoom_factor = now } })
+end
+hl.bind(mod .. " + mouse_up",   function() zoom(1.2) end)
+hl.bind(mod .. " + mouse_down", function() zoom(1 / 1.2) end)
+hl.bind(mod .. " + mouse:274",  function() hl.config({ cursor = { zoom_factor = 1 } }) end)
+
 -- Volume (PipeWire / wpctl)
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),        { locked = true, repeating = true })

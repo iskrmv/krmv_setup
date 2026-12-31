@@ -30,9 +30,11 @@ ShellRoot {
             bright: p.bright, purple: p.purple, red: p.red, yellow: p.yellow, blue: p.blue,
             dim: p.dim,            // secondary text
             icon: a,               // ONE color for ALL icons (off state: muted, problem: red)
-            surface: Qt.alpha(p.bg, glassOn ? glassAlpha : 1),     // the background of windows, panels and popups (a little see-through)
+            surface: Qt.alpha(p.bg, glassOn && !gameMode ? glassAlpha : 1),     // the background of windows, panels and popups (a little see-through)
             font: root.fontFamily, size: 14,
-            motion: root.motion,   // false = no opening / closing effects (Settings > System > Animations > Off)
+            motion: root.anims.preset !== "off" && !gameMode,          // false = no opening / closing effects
+            popups: root.anims.popup || "grow",                        // how panels and popups appear (Reveal.qml)
+            pace: ({ slow: 1.6, fast: 0.65 })[root.anims.speed] || 1,
             naturalScroll: false,   // keep false: Hyprland already handles scroll direction (the sliders detect a trackpad themselves)
             trayHide: ["nm-applet", "networkmanager", "nm-tray", "blueman"]  // tray apps to hide (matched against id or title)
         })
@@ -46,11 +48,12 @@ ShellRoot {
     }
 
     property string fontFamily: "JetBrainsMono Nerd Font"
-    property bool motion: true
+    Timer { id: previewTimer; interval: 250; onTriggered: osd.showMessage("\uf0d0", "Animations", "This is how popups open now") }
+    property var anims: ({})                // Settings > Appearance > Animations: preset, speed, popup (the windows' part is in conf/animations.lua)
     Process {
         running: true
-        command: ["sh", "-c", "grep -qx 'preset=off' \"$HOME/.local/state/krmv-setup/animations.conf\" 2>/dev/null && echo off || echo on"]
-        stdout: StdioCollector { onStreamFinished: root.motion = text.trim() !== "off" }
+        command: ["sh", "-c", "cat \"$HOME/.local/state/krmv-setup/animations.conf\" 2>/dev/null"]
+        stdout: StdioCollector { onStreamFinished: { const a = {}; for (const l of text.split("\n")) { const p = l.split("="); if (p.length === 2) a[p[0]] = p[1] } root.anims = a } }
     }
     Process {
         running: true
@@ -104,28 +107,37 @@ ShellRoot {
     readonly property real battPct: upOk ? upPct : batPct
     readonly property bool battCharging: upOk ? (upState === 1 || upState === 4 || upState === 5) : batCharging
 
-    // ---- Low battery warnings: a notification at 20%, 10% and 5% while the battery is discharging ----
-    // Each level is announced once; plugging in the charger (or climbing back above 25%) re-arms them.
+    // ---- Low battery warnings at 20%, 10% and 5% (the texts are in scripts/battery.sh) ----
+    // Each level is announced once, also after a restart of the bar. A new warning takes the place of the one before, and plugging in
+    // the charger takes it away. A level counts again only after the charge has climbed clearly above it: a charger that is too weak
+    // makes the battery flip between charging and discharging, and that must not warn again and again.
     // Switch them off in Settings > System > Battery (the file battery-warn-off in the state folder).
-    property int warnedLevel: 100
+    property int warnedLevel: -1                           // -1 = not read yet
+    // UPower fills in its numbers one by one: a charge of 0 % that is not "empty" only means "not known yet"
+    readonly property bool battKnown: hasBatt && (upOk ? (upPct > 0 || upState === 3) : batPct > 0)
+    // on a weak charger the battery can still run empty, so the last levels also count while it is plugged in
+    readonly property bool battDraining: upOk ? (upState !== 1 && upState !== 4 && (UPower.onBattery || (upState === 2 && battPct <= 10))) : !batCharging
     function checkBattery() {
-        if (!hasBatt) return
+        if (!battKnown || warnedLevel < 0) return
         const pct = Math.round(battPct)
-        if (battCharging || pct > 25) { warnedLevel = 100; return }
-        let level = 100
-        for (const l of [20, 10, 5]) if (pct <= l) level = l
+        if (warnedLevel < 100 && pct >= warnedLevel + 4) { warnedLevel = 100; battWarn(["forget"]) }
+        if (!battDraining) { notifications.closeFrom("Battery"); return }
+        const level = pct <= 5 ? 5 : pct <= 10 ? 10 : pct <= 20 ? 20 : 100
         if (level >= warnedLevel) return
         warnedLevel = level
-        const text = level === 20 ? ["normal", "battery-caution", "Battery low", pct + "% left. Plug in the charger soon."]
-                   : level === 10 ? ["critical", "battery-low", "Battery very low", pct + "% left. Plug in the charger now."]
-                   : ["critical", "battery-empty", "Battery almost empty", pct + "% left. The laptop will turn off soon: save your work and plug in."]
-        battWarnProc.command = ["sh", "-c", "test -e \"$1/battery-warn-off\" && exit 0; notify-send -u \"$2\" -i \"$3\" \"$4\" \"$5\"", "_", stateDir, text[0], text[1], text[2], text[3]]
-        battWarnProc.running = true
+        battWarn(["warn", String(level), String(Math.max(1, pct))])
     }
-    Process { id: battWarnProc }
-    onBattPctChanged: checkBattery()
-    onBattChargingChanged: checkBattery()
-    Timer { interval: 6000; running: true; onTriggered: root.checkBattery() }    // already low when the bar starts
+    function battWarn(args) { Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/battery.sh"].concat(args)) }
+    Process {
+        running: true
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/battery.sh", "warned"]
+        stdout: StdioCollector { onStreamFinished: { root.warnedLevel = parseInt(text) || 100; battSettle.restart() } }
+    }
+    // the numbers arrive in a burst when the charger is plugged in: look when they have settled
+    Timer { id: battSettle; interval: 2000; onTriggered: root.checkBattery() }
+    onBattPctChanged: if (!battSettle.running) battSettle.start()
+    onBattDrainingChanged: battSettle.restart()
+    onBattKnownChanged: battSettle.restart()
 
     function fmtDur(sec) {
         sec = Math.round(sec)
@@ -142,7 +154,7 @@ ShellRoot {
         lines.push("Status: " + (names[upState] || "Unknown"))
         if (upState === 1) lines.push("Until full: " + fmtDur(d.timeToFull))
         else if (upState === 2) lines.push("Time left: " + fmtDur(d.timeToEmpty))
-        if (Math.abs(d.changeRate) > 0.05) lines.push("Power: " + Math.abs(d.changeRate).toFixed(1) + " W (" + (d.changeRate > 0 ? "charging" : "using") + ")")
+        if (Math.abs(d.changeRate) > 0.05) lines.push("Power: " + Math.abs(d.changeRate).toFixed(1) + " W (" + (upState === 1 ? "charging" : "using") + ")")
         if (d.healthSupported) {
             const h = d.healthPercentage <= 1 ? d.healthPercentage * 100 : d.healthPercentage
             lines.push("Health: " + Math.round(h) + "%")
@@ -421,6 +433,108 @@ ShellRoot {
         }
     }
 
+    // ---- Power mode (power-profiles-daemon) and keep awake: in the battery popup, and in Settings > System ----
+    property bool powerModes: false                       // is the service there? (it starts by itself when it is asked)
+    Process {
+        running: true
+        command: ["busctl", "--system", "get-property", "org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles", "org.freedesktop.UPower.PowerProfiles", "ActiveProfile"]
+        onExited: code => root.powerModes = code === 0
+    }
+    property bool keepAwake: false                        // the screen stays on until this is switched off or you log out
+    function setAwake(on) { keepAwake = on; osd.showMessage("awake", on ? "Keep awake on" : "Keep awake off", "") }
+    IpcHandler {
+        target: "awake"
+        function toggle(): void { root.setAwake(!root.keepAwake) }
+        function status(): string { return root.keepAwake ? "on" : "off" }
+    }
+    Component {
+        id: battControls
+        ColumnLayout {
+            spacing: 12
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.theme.muted }
+            PowerModes { visible: root.powerModes; theme: root.theme }
+            RowLayout {
+                Layout.fillWidth: true
+                Text { Layout.fillWidth: true; text: "\uf0f4   Keep awake"; color: root.theme.fg; font.family: root.theme.font; font.pixelSize: root.theme.size }
+                Toggle { theme: root.theme; on: root.keepAwake; onToggled: root.keepAwake = !root.keepAwake }
+            }
+        }
+    }
+
+    // ---- Game mode (SUPER + SHIFT + G): scripts/game.sh for Hyprland and the wallpaper, here the notifications, the glass and the power mode ----
+    property bool gameMode: false
+    property var powerBefore: null
+    function setGame(on) {
+        gameMode = on
+        Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/game.sh", on ? "on" : "off"])
+        if (powerModes) {
+            if (on && PowerProfiles.hasPerformanceProfile && !UPower.onBattery) { powerBefore = PowerProfiles.profile; PowerProfiles.profile = PowerProfile.Performance }
+            else if (!on && powerBefore !== null) { PowerProfiles.profile = powerBefore; powerBefore = null }
+        }
+        osd.showMessage("game", on ? "Game mode on" : "Game mode off", "")
+    }
+    Process {
+        running: true                                     // the bar was restarted in the middle of a game
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/game.sh", "status"]
+        stdout: StdioCollector { onStreamFinished: root.gameMode = text.trim() === "on" }
+    }
+    IpcHandler {
+        target: "game"
+        function toggle(): void { root.setGame(!root.gameMode) }
+        function status(): string { return root.gameMode ? "on" : "off" }
+    }
+
+    // ---- Who is listening or watching: apps that record from a microphone (PipeWire links) or have the camera open (scripts/camwatch.sh) ----
+    readonly property var micLinks: Pipewire.linkGroups.values.filter(g => g.source !== null && g.target !== null && g.target.isStream
+                                                                           && !g.source.isSink && !g.source.isStream && g.target.audio !== null)
+    PwObjectTracker { objects: root.micLinks.concat(root.micLinks.map(g => g.target)) }
+    readonly property var micApps: {
+        const out = []
+        for (const g of micLinks) {
+            if (g.state !== PwLinkState.Active) continue      // the app is connected, but does not listen now
+            const n = appName(g.target)
+            if (out.indexOf(n) < 0) out.push(n)
+        }
+        return out
+    }
+    property var camApps: []
+    Process {
+        id: camProc
+        running: true
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/camwatch.sh"]
+        stdout: SplitParser { onRead: line => root.camApps = line.split(",").filter(s => s !== "").map(s => root.friendly(s) || (s === "pipewire" ? "an app" : s)) }
+        onExited: camRetry.restart()
+    }
+    Timer { id: camRetry; interval: 30000; onTriggered: camProc.running = true }
+
+    // ---- Updates: looked up a minute after the login and then every six hours ----
+    property bool showUpdates: true
+    property int updateCount: 0
+    Process {
+        running: true
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/updates.sh", "status"]
+        stdout: StdioCollector { onStreamFinished: root.showUpdates = text.trim() !== "off" }
+    }
+    Process {
+        id: updProc
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/updates.sh", "count"]
+        stdout: StdioCollector { onStreamFinished: { const n = parseInt(text); if (!isNaN(n)) root.updateCount = n } }
+    }
+    Timer { interval: 60000; running: root.showUpdates; onTriggered: updProc.running = true }
+    Timer { interval: 6 * 3600 * 1000; repeat: true; running: root.showUpdates; onTriggered: updProc.running = true }
+    function setShowUpdates(on) {
+        showUpdates = on
+        Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/updates.sh", on ? "on" : "off"])
+    }
+    function installUpdates() {
+        const s = Quickshell.env("HOME") + "/.config/hypr/scripts/"
+        Quickshell.execDetached(["sh", s + "run-in-terminal.sh", "sh", s + "updates.sh", "install"])
+    }
+    IpcHandler {
+        target: "updates"
+        function refresh(): void { updProc.running = true }
+    }
+
     // ---- Brightness: updates instantly in the bar, applies to the hardware at most every 60 ms ----
     function setBrightness(v) {
         brightPct = Math.max(0.01, Math.min(1, v))
@@ -631,7 +745,7 @@ ShellRoot {
     IpcHandler {
         target: "widgets"
         function move(): void { root.moveMode = true }
-        function clock(): void { root.togglePanel("clock") }               // SUPER + C
+        function clock(): void { if (clockEngine.ringing) clockEngine.dismiss(); else root.togglePanel("clock") }   // SUPER + C (stops an alarm that rings)
         function netspeed(): void { root.toggleWidget("netspeed") }          // desktop card
         function netspeedbar(): void { root.toggleWidget("netspeedbar") }    // top bar
         function mediaout(): void { root.toggleWidget("mediaout") }
@@ -755,9 +869,21 @@ ShellRoot {
     SettingsApp {
         id: settingsApp
         open: root.settingsOpen
-        onMotionChanged: on => root.motion = on
+        onAnimPicked: (key, value) => {
+            root.anims = Object.assign({}, root.anims, { [key]: value })
+            if (key === "popup" || key === "speed") previewTimer.restart()
+        }
         theme: root.theme
         hasBattery: root.hasBatt
+        powerModes: root.powerModes
+        keepAwake: root.keepAwake
+        onKeepAwakePicked: on => root.keepAwake = on
+        gameMode: root.gameMode
+        onGameModePicked: on => root.setGame(on)
+        showUpdates: root.showUpdates
+        updateCount: root.updateCount
+        onShowUpdatesPicked: on => root.setShowUpdates(on)
+        onUpdateRequested: { root.settingsOpen = false; root.installUpdates() }
         widgets: root.widgetList
         widgetOpts: root.widgetOpts
         onOptionChanged: (key, value) => root.setWidgetOption(key, value)
@@ -834,6 +960,9 @@ ShellRoot {
         function mediakey(action: string): void { root.mediaKeyAction = action; mediaKeyTimer.restart() }
     }
 
+    // ---- Screen recorder (SUPER + SHIFT + R) ----
+    Recorder { id: recorder; theme: root.theme }
+
     // ---- Media keys ----
     function pickMediaPlayer() {
         const ps = Mpris.players.values
@@ -865,7 +994,9 @@ ShellRoot {
 
     // ---- Notification daemon + popups (replaces mako) ----
     Notifications {
+        id: notifications
         theme: root.theme
+        quiet: root.gameMode
         // the Wi-Fi / Bluetooth panel opens in the same corner: the notifications step aside
         sideShift: (root.openPanel === "wifi" || root.openPanel === "bt") && root.onPanelScreen(Quickshell.screens[0]) ? 352 : 0
     }
@@ -992,6 +1123,7 @@ ShellRoot {
                 anchors { top: true; left: true; right: true }
                 implicitHeight: 32
                 color: root.theme.surface
+                IdleInhibitor { window: bar; enabled: root.keepAwake }
                 Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Qt.rgba(1, 1, 1, 0.05) }      // a hair of an edge
 
                 // Left
@@ -1016,6 +1148,7 @@ ShellRoot {
                     activePopup: root.activePopup
                     onPopupRequested: root.activePopup = "clock"
                     onClicked: root.togglePanel("clock")
+                    onDayClicked: date => { clockEngine.askDay = date; if (root.openPanel !== "clock") root.togglePanel("clock") }
                 }
 
                 // Now playing: centered in the free space between the left group and the clock,
@@ -1029,24 +1162,92 @@ ShellRoot {
                     onPopupRequested: root.activePopup = "media"
                 }
 
-                // Right
+                // Right. On a small (or strongly scaled) screen it must not run into the clock: first the network speed makes room, then
+                // the CPU / RAM / disk icons. They come back when there is room again.
                 RowLayout {
+                    id: rightRow
+                    property bool roomNet: true
+                    property bool roomSys: true
+                    onImplicitWidthChanged: Qt.callLater(fit)
+                    Connections { target: bar; function onWidthChanged() { Qt.callLater(rightRow.fit) } }
+                    function fit() {
+                        const w = c => c.implicitWidth + spacing
+                        const net = root.widgetEnabled.netspeedbar === true ? w(netChip) : 0
+                        const sys = w(cpuChip) + w(memChip) + w(diskChip)
+                        const rest = implicitWidth - (netChip.visible ? w(netChip) : 0) - (cpuChip.visible ? sys : 0)
+                        const room = bar.width / 2 - barClock.width / 2 - 36
+                        roomNet = rest + sys + net <= room
+                        roomSys = rest + sys <= room
+                    }
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 12 }
                     spacing: 14
 
+                    Chip {                                            // recording: a red dot and the time; a click stops it
+                        theme: root.theme
+                        visible: recorder.active
+                        icon: "\uf111"; iconColor: root.theme.red
+                        label: recorder.time
+                        reserveLabel: recorder.seconds < 3600 ? "00:00" : "0:00:00"
+                        tip: "Recording\nClick to stop"
+                        popupId: "rec"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "rec"
+                        onClicked: recorder.stop()
+                    }
                     Chip {
                         theme: root.theme
+                        visible: root.camApps.length > 0
+                        icon: "\uf030"; iconColor: root.theme.yellow
+                        tip: "Camera in use: " + root.camApps.join(", ")
+                        popupId: "cam"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "cam"
+                        onClicked: { settingsApp.page = 6; root.settingsOpen = true }
+                    }
+                    Chip {
+                        theme: root.theme
+                        visible: root.micApps.length > 0
+                        icon: "\uf130"; iconColor: root.theme.yellow
+                        tip: "Microphone in use: " + root.micApps.join(", ")
+                        popupId: "mic"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "mic"
+                        onClicked: { settingsApp.page = 3; root.settingsOpen = true }
+                    }
+                    Chip {
+                        theme: root.theme
+                        visible: root.gameMode
+                        icon: "\uf11b"
+                        tip: "Game mode is on\nClick to switch it off"
+                        popupId: "game"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "game"
+                        onClicked: root.setGame(false)
+                    }
+                    Chip {
+                        theme: root.theme
+                        visible: root.showUpdates && root.updateCount > 0
+                        icon: "\uf019"
+                        label: String(root.updateCount)
+                        tip: root.updateCount + (root.updateCount === 1 ? " update" : " updates") + "\nClick to install"
+                        popupId: "upd"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "upd"
+                        onClicked: root.installUpdates()
+                    }
+                    Chip {
+                        theme: root.theme
+                        visible: root.keepAwake
+                        icon: "\uf0f4"
+                        tip: "Keep awake is on\nClick to switch it off"
+                        popupId: "awake"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "awake"
+                        onClicked: root.setAwake(false)
+                    }
+
+                    Chip {
+                        id: netChip
+                        theme: root.theme
                         popupId: "netspeed"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "netspeed"
-                        visible: root.widgetEnabled.netspeedbar === true && bar.width >= 1300       // on a narrow (portrait) screen it would run into the clock
+                        visible: root.widgetEnabled.netspeedbar === true && rightRow.roomNet
                         icon: "\uDB81\uDCC5"
                         label: root.netSpeedText
                         reserveLabel: "\u2193 99.9M \u2191 99.9M"
                         tip: root.netSpeedTip
                     }
 
-                    Chip { theme: root.theme; icon: "\uf2db"; tip: root.cpuTip; popupId: "cpu"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "cpu"; onHoveredChanged: root.cpuHover = hovered }
-                    Chip { theme: root.theme; ramIcon: true;    tip: root.memTip; popupId: "mem"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "mem"; onHoveredChanged: root.memHover = hovered }
-                    Chip { theme: root.theme; icon: "\uf0a0"; tip: root.diskTip; popupId: "disk"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "disk"; onHoveredChanged: root.diskHover = hovered }
+                    Chip { id: cpuChip; visible: rightRow.roomSys; theme: root.theme; icon: "\uf2db"; tip: root.cpuTip; popupId: "cpu"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "cpu"; onHoveredChanged: root.cpuHover = hovered }
+                    Chip { id: memChip; visible: rightRow.roomSys; theme: root.theme; ramIcon: true;  tip: root.memTip; popupId: "mem"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "mem"; onHoveredChanged: root.memHover = hovered }
+                    Chip { id: diskChip; visible: rightRow.roomSys; theme: root.theme; icon: "\uf0a0"; tip: root.diskTip; popupId: "disk"; activePopup: root.activePopup; suppress: root.panelBusy; onPopupRequested: root.activePopup = "disk"; onHoveredChanged: root.diskHover = hovered }
 
                     Chip {
                         theme: root.theme
@@ -1129,6 +1330,7 @@ ShellRoot {
                         iconColor: root.theme.icon
                         label: Math.round(root.battPct) + "%"
                         tip: root.batTip
+                        footer: battControls
                     }
 
                     // Tray

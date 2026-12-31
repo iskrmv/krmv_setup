@@ -103,3 +103,27 @@ function nextAlarmText(alarms, now) {
     const h = Math.floor(mins / 60), m = mins % 60
     return "Next alarm in " + (h > 0 ? h + " h " : "") + m + " min"
 }
+
+// "14:30 dentist", "dentist at 2:30pm", "dentist 14:30" -> { time: "14:30", text: "dentist" }; time is "" when there is none in it.
+// Only clear times count (with ":" or am / pm), so "buy 2 breads" stays as it is.
+function splitTime(text) {
+    const t = String(text || "").trim()
+    const time = "(\\d{1,2}[:.]\\d{2}\\s*(?:am|pm)?|\\d{1,2}\\s*(?:am|pm))"
+    let m = t.match(new RegExp("^(?:at\\s+)?" + time + "\\s+(.+)$", "i"))
+    if (m && normTime(m[1]) !== "") return { time: normTime(m[1]), text: m[2].trim() }
+    m = t.match(new RegExp("^(.+?)\\s+(?:at\\s+)?" + time + "$", "i"))
+    if (m && normTime(m[2]) !== "") return { time: normTime(m[2]), text: m[1].trim() }
+    return { time: "", text: t }
+}
+// "09:00" + 15 -> "09:15" (stays within the day)
+function addMinutes(time, min) {
+    const p = time.split(":")
+    const v = Math.max(0, Math.min(1439, Math.round((+p[0] * 60 + +p[1] + min) / 5) * 5))
+    return pad(Math.floor(v / 60)) + ":" + pad(v % 60)
+}
+// how far away a day is: "Today", "Tomorrow", "in 5 days", "3 days ago"
+function dayDistance(date, now) {
+    const a = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()), b = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+    const n = Math.round((a - b) / 86400000)
+    return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : n > 0 ? "in " + n + " days" : -n + " days ago"
+}

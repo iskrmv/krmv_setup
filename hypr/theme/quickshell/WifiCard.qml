@@ -27,6 +27,7 @@ UiCard {
     property string menuFor: ""               // the network whose "..." line is open
     property string confirmForget: ""
     property bool showFar: false
+    property string qrFor: ""                 // the network whose QR code is shown
 
     readonly property var near: list.filter(n => n.signal >= 0)
     readonly property var far: list.filter(n => n.signal < 0 && !n.active)
@@ -139,6 +140,20 @@ UiCard {
                     }
                 }
             }
+            // the QR code of a saved network
+            Rectangle {
+                visible: card.qrFor === row.modelData.ssid
+                Layout.fillWidth: true; implicitHeight: qrCol.implicitHeight + 28
+                color: Qt.rgba(1, 1, 1, 0.05)
+                onVisibleChanged: if (visible) qr.show(row.modelData.ssid); else qr.clear()
+                ColumnLayout {
+                    id: qrCol
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 14 }
+                    spacing: 8
+                    WifiQr { id: qr; Layout.fillWidth: true; theme: card.theme }
+                    UiButton { Layout.alignment: Qt.AlignHCenter; theme: card.theme; kind: "ghost"; text: "Close"; onClicked: card.qrFor = "" }
+                }
+            }
             // options of a saved network
             Rectangle {
                 visible: card.menuFor === row.modelData.ssid && row.modelData.saved
@@ -150,6 +165,8 @@ UiCard {
                     Text { text: "Connect by itself"; color: card.theme.fg; font.family: card.theme.font; font.pixelSize: card.theme.size - 1 }
                     Toggle { theme: card.theme; on: row.modelData.auto; onToggled: card.autoRequested(row.modelData.uuid, !row.modelData.auto) }
                     Item { Layout.fillWidth: true }
+                    UiButton { theme: card.theme; icon: "\uf029"; text: "Share"; kind: "ghost"
+                               onClicked: { card.menuFor = ""; card.qrFor = row.modelData.ssid } }
                     UiButton { theme: card.theme; text: "Change password"; kind: "ghost"
                                onClicked: { card.menuFor = ""; card.pwFor = row.modelData.ssid } }
                     UiButton { theme: card.theme; kind: card.confirmForget === row.modelData.uuid ? "danger" : "ghost"

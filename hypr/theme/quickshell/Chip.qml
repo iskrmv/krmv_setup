@@ -20,6 +20,7 @@ Item {
     property real sliderValue: 0     // 0..1
     property string sliderTitle: ""
     property Component extra: null   // optional extra content, opened with the small arrow under the slider
+    property Component footer: null  // optional controls under the text of a tip (battery: power mode, keep awake)
     property real maxHeight: 640     // the most a popup may take (the bar sets it from the height of the screen)
     property bool expanded: false
     property bool lit: false         // its panel is open: keep the icon highlighted
@@ -52,13 +53,14 @@ Item {
 
     // ---- popup geometry: the box is an accordion (SmoothSize.qml), the window does not follow it step by step ----
     readonly property real baseH: sliderCol.implicitHeight + 28
+    readonly property real footH: footer !== null && footLoader.item ? footLoader.item.implicitHeight + 14 : 0
     readonly property real extraH: (expanded && extraLoader.item) ? extraLoader.item.implicitHeight + 10 : 0
-    readonly property real targetH: Math.ceil(slider ? baseH + extraH : tipText.implicitHeight + 28)      // whole pixels: half a pixel cut the bottom border off
+    readonly property real targetH: Math.ceil(slider ? baseH + extraH : tipText.implicitHeight + 28 + footH)      // whole pixels: half a pixel cut the bottom border off
     SmoothSize { id: boxSize; target: chip.targetH; shown: rev.alive; motion: chip.theme.motion; ms: 220 }
     // The text of a tip changes while you look at it (CPU, network speed). The popup may get wider, but it does not get narrower
     // before it is closed: otherwise it would twitch from side to side twice a second.
     property real tipW: 0
-    readonly property real tipNeeds: Math.ceil(tipText.implicitWidth) + 28
+    readonly property real tipNeeds: Math.ceil(Math.max(tipText.implicitWidth, footer !== null && footLoader.item ? footLoader.item.implicitWidth : 0)) + 28
     onTipNeedsChanged: tipW = rev.alive ? Math.max(tipW, tipNeeds) : tipNeeds
 
     // the extra content stays loaded while it folds away
@@ -122,7 +124,7 @@ Item {
     // the popup starts small and grows, and shrinks when it closes; when another icon opens its popup this one is gone at once
     Reveal {
         id: rev
-        motion: chip.theme.motion; open: chip.showPopup
+        theme: chip.theme; open: chip.showPopup
         cut: chip.activePopup !== "" && chip.activePopup !== chip.popupId
         onAliveChanged: if (!alive) { chip.expanded = false; chip.showExtra = false; unloadTimer.stop(); chip.tipW = chip.tipNeeds }
     }
@@ -142,7 +144,7 @@ Item {
             id: box
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 6 }
             height: chip.extra !== null ? Math.min(boxSize.size, chip.maxHeight - 6) : boxSize.size
-            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
+            opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
             clip: true
             color: chip.theme.surface
             border.color: chip.theme.muted
@@ -159,6 +161,13 @@ Item {
                 font.family: chip.theme.font
                 font.pixelSize: chip.theme.size - 1
                 lineHeight: 1.25
+            }
+
+            Loader {
+                id: footLoader
+                anchors { left: parent.left; right: parent.right; top: tipText.bottom; leftMargin: 14; rightMargin: 14; topMargin: 14 }
+                active: !chip.slider && chip.footer !== null
+                sourceComponent: chip.footer
             }
 
             // the slider part (always the same)

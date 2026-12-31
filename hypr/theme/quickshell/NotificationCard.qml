@@ -55,7 +55,7 @@ Rectangle {
     // Click: jump to the app's window (switches to its workspace), then run the default action
     // (e.g. open that chat). Without a default action the notification is just closed.
     function activate() {
-        Quickshell.execDetached(["sh", "-c", "sh \"$HOME/.config/hypr/scripts/focus-app.sh\" \"$1\" \"$2\"",
+        if (["", "notify-send", "Battery"].indexOf(notif.appName) < 0) Quickshell.execDetached(["sh", "-c", "sh \"$HOME/.config/hypr/scripts/focus-app.sh\" \"$1\" \"$2\"",
                                  "_", notif.appName, notif.desktopEntry || ""])
         for (let i = 0; i < notif.actions.length; i++)
             if (notif.actions[i].identifier === "default") { const act = notif.actions[i]; leaving(() => act.invoke()); return }
@@ -144,7 +144,7 @@ Rectangle {
                 Text {                                          // which app it comes from, small, above the title
                     visible: text !== ""
                     Layout.fillWidth: true
-                    text: card.notif.appName
+                    text: card.notif.appName === "notify-send" ? "" : card.notif.appName
                     color: card.critical ? card.theme.red : card.theme.icon
                     elide: Text.ElideRight
                     font.family: card.theme.font; font.pixelSize: card.theme.size - 4

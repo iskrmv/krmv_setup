@@ -27,7 +27,7 @@ PopupWindow {
 
     Reveal {
         id: rev
-        motion: pop.theme.motion; cut: pop.activePopup !== "" && pop.activePopup !== pop.popupId
+        theme: pop.theme; cut: pop.activePopup !== "" && pop.activePopup !== pop.popupId
         onAliveChanged: if (!alive && !loadTimer.running) pop.currentMenu = null
     }
     SmoothSize { id: boxSize; target: Math.ceil(col.implicitHeight) + 16; shown: rev.alive; motion: pop.theme.motion }     // submenus slide open
@@ -69,7 +69,7 @@ PopupWindow {
         color: pop.theme.surface
         border.color: pop.theme.muted
         border.width: 1
-        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy
+        opacity: rev.v; scale: rev.scale; transformOrigin: Item.Top; layer.enabled: rev.busy; layer.smooth: true; transform: Translate { y: rev.dy }
 
         HoverHandler {
             onHoveredChanged: {
